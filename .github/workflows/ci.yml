@@ -29,8 +29,13 @@ jobs:
       - name: Run static analysis
         run: go vet ./...
 
-      - name: Execute automated tests
-        run: go test ./...
+      - name: Execute Go automated tests
+        run: go test -v -race ./...
+
+      - name: Execute shell helper tests
+        run: |
+          sh shell_helpers/pathmunge_test.sh
+          sh shell_helpers/whichfunc_test.sh
 
       - name: Build single binary
         run: CGO_ENABLED=0 go build -trimpath -o ansipath .

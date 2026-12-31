@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -32,5 +33,17 @@ func TestReadUndoResponseUsesLineFallbackForNonTTY(t *testing.T) {
 	}
 	if !got {
 		t.Fatal("readUndoResponse returned N for piped Y input")
+	}
+}
+
+func TestReadUndoKeysHandlesCtrlCAndCtrlDAndEsc(t *testing.T) {
+	if _, err := readUndoKeys(strings.NewReader("\x03")); !errors.Is(err, errInterrupted) {
+		t.Fatalf("Ctrl-C error = %v, want errInterrupted", err)
+	}
+	for name, input := range map[string]string{"Ctrl-D": "\x04", "Esc": "\x1b"} {
+		got, err := readUndoKeys(strings.NewReader(input))
+		if err != nil || got {
+			t.Fatalf("%s returned (%v, %v), want (false, nil)", name, got, err)
+		}
 	}
 }

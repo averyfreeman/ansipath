@@ -1,23 +1,27 @@
+// Package install resolves installation targets and performs atomic, symlink-safe
+// installation of the ansipath binary, POSIX shell helpers, and rewritten rc files.
 package install
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"github.com/averyfreeman/ansipath/internal/shellinit"
+	"github.com/averyfreeman/ansipath/internal/xdg"
 )
 
+// User describes the resolved account metadata for a target user.
 type User struct {
-	Home  string
-	Shell string
-	UID   int
-	GID   int
+	Home string
+	UID  int
+	GID  int
 }
 
+// ResolveOptions configures how ResolveTarget determines installation destinations.
 type ResolveOptions struct {
 	Environment  map[string]string
 	EffectiveUID int
@@ -25,11 +29,13 @@ type ResolveOptions struct {
 	Prefix       string
 }
 
+// Owner identifies a Unix UID/GID pair applied to user-owned files created under sudo.
 type Owner struct {
 	UID int
 	GID int
 }
 
+// Target holds the resolved filesystem destinations and ownership for an installation.
 type Target struct {
 	Home       string
 	Shell      string
@@ -40,14 +46,17 @@ type Target struct {
 	Owner      *Owner
 }
 
+// Result reports every filesystem path modified by Install.
 type Result struct {
 	Changed []string
 }
 
+// ResolveTarget determines installation paths, helper directory, shell profiles,
+// and file ownership for the current user or invoking SUDO_USER.
 func ResolveTarget(options ResolveOptions) (Target, error) {
 	environment := options.Environment
 	if environment == nil {
-		environment = environmentMap(os.Environ())
+		environment = shellinit.EnvironmentMap(os.Environ())
 	}
 	if options.LookupUser == nil {
 		options.LookupUser = func(name string) (User, error) {
@@ -57,7 +66,6 @@ func ResolveTarget(options ResolveOptions) (Target, error) {
 
 	target := Target{}
 	if options.EffectiveUID == 0 && environment["SUDO_USER"] != "" {
-		target.Owner = nil
 		if home := environment["SUDO_USER_HOME"]; home != "" {
 			target.Home = filepath.Clean(home)
 		} else {
@@ -67,9 +75,6 @@ func ResolveTarget(options ResolveOptions) (Target, error) {
 			}
 			target.Home = filepath.Clean(user.Home)
 			target.Owner = &Owner{UID: user.UID, GID: user.GID}
-			if environment["SUDO_USER_SHELL"] == "" {
-				environment["SUDO_USER_SHELL"] = user.Shell
-			}
 		}
 		target.Shell = firstNonEmpty(environment["SUDO_USER_SHELL"], environment["SHELL"])
 		if target.Owner == nil {
@@ -100,20 +105,33 @@ func ResolveTarget(options ResolveOptions) (Target, error) {
 	}
 	target.Prefix = filepath.Clean(target.Prefix)
 	target.BinaryPath = filepath.Join(target.Prefix, "bin", "ansipath")
+
 	dataHome := ""
 	if options.EffectiveUID == 0 && environment["SUDO_USER"] != "" {
 		dataHome = environment["SUDO_USER_XDG_DATA_HOME"]
 	} else {
 		dataHome = environment["XDG_DATA_HOME"]
 	}
-	if dataHome == "" {
-		dataHome = filepath.Join(target.Home, ".local", "share")
-	}
-	target.DataDir = filepath.Join(dataHome, "ansipath", "shell_helpers")
+	target.DataDir = filepath.Join(xdg.DataDirFor(target.Home, dataHome), "shell_helpers")
 	target.Profiles = existingProfiles(target.Home, target.Shell)
 	return target, nil
 }
 
+// EnvForTarget returns a cloned environment map whose HOME matches target.Home,
+// preventing sudo invocations from expanding user profiles against /root.
+func EnvForTarget(environment map[string]string, target Target) map[string]string {
+	cloned := make(map[string]string, len(environment)+1)
+	for k, v := range environment {
+		cloned[k] = v
+	}
+	if target.Home != "" {
+		cloned["HOME"] = target.Home
+	}
+	return cloned
+}
+
+// Install copies the ansipath binary, installs embedded POSIX shell helpers,
+// and rewrites existing supported shell init files for target.
 func Install(source string, target Target, assets fs.FS, environment map[string]string) (Result, error) {
 	if _, err := os.Stat(source); err != nil {
 		return Result{}, fmt.Errorf("read executable: %w", err)
@@ -151,6 +169,7 @@ func Install(source string, target Target, assets fs.FS, environment map[string]
 		}
 	}
 
+	targetEnv := EnvForTarget(environment, target)
 	for _, profile := range target.Profiles {
 		original, err := os.ReadFile(profile)
 		if err != nil {
@@ -163,7 +182,7 @@ func Install(source string, target Target, assets fs.FS, environment map[string]
 		rewritten, _, err := shellinit.Rewrite(string(original), shellinit.Options{
 			DataDir:     target.DataDir,
 			BinaryPath:  target.BinaryPath,
-			Environment: environment,
+			Environment: targetEnv,
 		})
 		if err != nil {
 			return Result{}, fmt.Errorf("rewrite profile %q: %w", profile, err)
@@ -182,12 +201,11 @@ func Install(source string, target Target, assets fs.FS, environment map[string]
 	return result, nil
 }
 
-// WriteAtomic writes a file without exposing a partially written version.
+// WriteAtomic writes data to filename atomically while preserving symlinks,
+// file permissions, and optional sudo user ownership.
 func WriteAtomic(filename string, data []byte, mode os.FileMode, owner *Owner) error {
-	if _, err := writeAtomic(filename, data, mode, owner); err != nil {
-		return err
-	}
-	return nil
+	_, err := writeAtomic(filename, data, mode, owner)
+	return err
 }
 
 func existingProfiles(home, shell string) []string {
@@ -229,16 +247,38 @@ func samePath(left, right string) bool {
 	return leftErr == nil && rightErr == nil && filepath.Clean(leftAbs) == filepath.Clean(rightAbs)
 }
 
+func resolveWriteTarget(filename string) (string, error) {
+	info, err := os.Lstat(filename)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return filename, nil
+		}
+		return "", err
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return filename, nil
+	}
+	resolved, err := filepath.EvalSymlinks(filename)
+	if err != nil {
+		return "", fmt.Errorf("resolve symlink %q: %w", filename, err)
+	}
+	return resolved, nil
+}
+
 func writeAtomic(filename string, data []byte, mode os.FileMode, owner *Owner) (bool, error) {
-	if existing, err := os.ReadFile(filename); err == nil && string(existing) == string(data) {
+	destination, err := resolveWriteTarget(filename)
+	if err != nil {
+		return false, err
+	}
+	if existing, err := os.ReadFile(destination); err == nil && string(existing) == string(data) {
 		return false, nil
 	} else if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
-	if err := os.MkdirAll(filepath.Dir(filename), 0o755); err != nil {
+	if err := ensureDirectory(filepath.Dir(destination), owner); err != nil {
 		return false, err
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(filename), ".ansipath-*")
+	temporary, err := os.CreateTemp(filepath.Dir(destination), ".ansipath-*")
 	if err != nil {
 		return false, err
 	}
@@ -255,38 +295,55 @@ func writeAtomic(filename string, data []byte, mode os.FileMode, owner *Owner) (
 	if err := temporary.Close(); err != nil {
 		return false, err
 	}
-	if err := os.Rename(temporaryName, filename); err != nil {
+	if err := os.Rename(temporaryName, destination); err != nil {
 		return false, err
 	}
 	if owner != nil && os.Geteuid() == 0 {
-		if err := os.Chown(filename, owner.UID, owner.GID); err != nil {
+		if err := os.Chown(destination, owner.UID, owner.GID); err != nil {
 			return false, err
 		}
 	}
 	return true, nil
 }
 
+func missingDirs(directory string) []string {
+	clean := filepath.Clean(directory)
+	missing := make([]string, 0)
+	for current := clean; ; {
+		if _, err := os.Stat(current); err == nil {
+			break
+		}
+		missing = append(missing, current)
+		parent := filepath.Dir(current)
+		if parent == current {
+			break
+		}
+		current = parent
+	}
+	for left, right := 0, len(missing)-1; left < right; left, right = left+1, right-1 {
+		missing[left], missing[right] = missing[right], missing[left]
+	}
+	return missing
+}
+
 func ensureDirectory(directory string, owner *Owner) error {
+	toCreate := missingDirs(directory)
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return err
 	}
 	if owner != nil && os.Geteuid() == 0 {
-		if err := os.Chown(directory, owner.UID, owner.GID); err != nil {
-			return err
+		for _, dir := range toCreate {
+			if err := os.Chown(dir, owner.UID, owner.GID); err != nil {
+				return err
+			}
+		}
+		if len(toCreate) == 0 {
+			if err := os.Chown(directory, owner.UID, owner.GID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
-}
-
-func environmentMap(values []string) map[string]string {
-	result := make(map[string]string, len(values))
-	for _, value := range values {
-		key, raw, ok := strings.Cut(value, "=")
-		if ok {
-			result[key] = raw
-		}
-	}
-	return result
 }
 
 func firstNonEmpty(values ...string) string {

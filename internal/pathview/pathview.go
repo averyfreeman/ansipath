@@ -1,3 +1,4 @@
+// Package pathview formats PATH strings with depth-based ANSI colors and diagnostics.
 package pathview
 
 import (
@@ -7,7 +8,7 @@ import (
 	"strings"
 )
 
-// Style contains the ANSI sequences used by the renderer and diagnostics.
+// Style contains the ANSI escape sequences used by the renderer and diagnostics.
 type Style struct {
 	Palette    []string
 	Reset      string
@@ -15,7 +16,8 @@ type Style struct {
 	DimRed     string
 }
 
-// Render returns the colorized PATH report for pathSource.
+// Render returns the colorized PATH report and duplicate/broken diagnostics for pathSource.
+// When exists is nil, each entry is verified to exist and be a directory on disk.
 func Render(pathSource string, style Style, exists func(string) bool) (string, error) {
 	pathSource = Sanitize(pathSource)
 	if pathSource == "" {
@@ -26,8 +28,8 @@ func Render(pathSource string, style Style, exists func(string) bool) (string, e
 	}
 	if exists == nil {
 		exists = func(path string) bool {
-			_, err := os.Stat(path)
-			return err == nil
+			info, err := os.Stat(path)
+			return err == nil && info.IsDir()
 		}
 	}
 
@@ -99,7 +101,8 @@ func Render(pathSource string, style Style, exists func(string) bool) (string, e
 	return output.String(), nil
 }
 
-// Sanitize removes the wrapper emitted by common which implementations.
+// Sanitize extracts the inner PATH string from common `which` failure messages
+// and strips paired outer parentheses without corrupting valid path names.
 func Sanitize(raw string) string {
 	text := strings.TrimSpace(raw)
 	if strings.Contains(text, "no ") && strings.Contains(text, " in (") {
@@ -109,7 +112,10 @@ func Sanitize(raw string) string {
 			text = text[start+1 : end]
 		}
 	}
-	return strings.Trim(text, "()")
+	for strings.HasPrefix(text, "(") && strings.HasSuffix(text, ")") {
+		text = text[1 : len(text)-1]
+	}
+	return strings.TrimSpace(text)
 }
 
 func splitEntries(pathSource string) []string {
@@ -124,14 +130,20 @@ func splitEntries(pathSource string) []string {
 }
 
 func colorizeLine(line string, colors []string) string {
+	if line == "/" {
+		return colors[0] + "/"
+	}
 	components := strings.Split(line, "/")
+	absolute := strings.HasPrefix(line, "/")
 	var output strings.Builder
 	for i, component := range components {
-		if i == 0 && component == "" {
+		if absolute && i == 0 && component == "" {
 			continue
 		}
 		output.WriteString(colors[i%len(colors)])
-		output.WriteByte('/')
+		if absolute || i > 0 {
+			output.WriteByte('/')
+		}
 		output.WriteString(component)
 	}
 	return output.String()

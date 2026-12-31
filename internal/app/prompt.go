@@ -11,6 +11,8 @@ import (
 	"golang.org/x/term"
 )
 
+var errInterrupted = errors.New("interrupted")
+
 func readUndoResponse(in io.Reader) (bool, error) {
 	file, ok := in.(*os.File)
 	if !ok || !term.IsTerminal(int(file.Fd())) {
@@ -48,8 +50,10 @@ func readUndoKeys(in io.Reader) (bool, error) {
 			switch key[0] {
 			case 'y', 'Y':
 				return true, nil
-			case 'n', 'N', '\r', '\n':
+			case 'n', 'N', '\r', '\n', 0x04, 0x1b:
 				return false, nil
+			case 0x03:
+				return false, errInterrupted
 			}
 		}
 		if err != nil {

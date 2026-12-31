@@ -2,19 +2,11 @@
 ansipath
 dist/
 
-# Generated language caches
-__pycache__/
-*.py[cod]
-
-# Local metadata
+# Local metadata and worktrees
 .DS_Store
 .env
 .env.local
+.worktrees/
 
-# Editor and generated documentation leftovers
-*.old
-SUMMARY.md
+# Generated documentation output
 site/
-
-# Local palette backups
-palettes_backup/

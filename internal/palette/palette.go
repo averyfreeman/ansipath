@@ -1,3 +1,4 @@
+// Package palette loads and resolves embedded JSON ANSI color palettes.
 package palette
 
 import (
@@ -9,9 +10,10 @@ import (
 	"strings"
 )
 
+// DefaultName is the canonical palette used when no user preference is saved.
 const DefaultName = "catppuccin_mocha"
 
-// Definition is the palette JSON format used by the repository assets.
+// Definition is the JSON schema for an embedded palette asset.
 type Definition struct {
 	Colors     []string `json:"palette"`
 	Reset      string   `json:"reset"`
@@ -19,12 +21,12 @@ type Definition struct {
 	DimRed     string   `json:"dim_red"`
 }
 
-// Catalog is the validated set of named palettes embedded in the binary.
+// Catalog holds the validated set of named palettes embedded in the binary.
 type Catalog struct {
 	definitions map[string]Definition
 }
 
-// Load reads and validates named palettes from an fs.FS.
+// Load reads and validates all JSON palette definitions under palettes/ in assets.
 func Load(assets fs.FS) (Catalog, error) {
 	entries, err := fs.ReadDir(assets, "palettes")
 	if err != nil {
@@ -37,9 +39,6 @@ func Load(assets fs.FS) (Catalog, error) {
 			continue
 		}
 		name := strings.TrimSuffix(entry.Name(), path.Ext(entry.Name()))
-		if reservedName(name) {
-			continue
-		}
 		data, err := fs.ReadFile(assets, path.Join("palettes", entry.Name()))
 		if err != nil {
 			return Catalog{}, fmt.Errorf("read palette %q: %w", name, err)
@@ -59,7 +58,7 @@ func Load(assets fs.FS) (Catalog, error) {
 	return Catalog{definitions: definitions}, nil
 }
 
-// Names returns palette names in deterministic order.
+// Names returns all loaded palette names in sorted order.
 func (c Catalog) Names() []string {
 	names := make([]string, 0, len(c.definitions))
 	for name := range c.definitions {
@@ -69,20 +68,11 @@ func (c Catalog) Names() []string {
 	return names
 }
 
-// Get resolves a palette by its stable name.
+// Get resolves a palette definition by its name.
 func (c Catalog) Get(name string) (Definition, error) {
 	definition, ok := c.definitions[name]
 	if !ok {
 		return Definition{}, fmt.Errorf("unknown palette %q", name)
 	}
 	return definition, nil
-}
-
-func reservedName(name string) bool {
-	switch name {
-	case "palette", "cat_backup", "test_palette":
-		return true
-	default:
-		return false
-	}
 }

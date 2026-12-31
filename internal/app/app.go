@@ -1,3 +1,5 @@
+// Package app implements CLI dispatch, palette state selection, shell-init
+// installation, and duplicate/dead PATH cleanup commands for ansipath.
 package app
 
 import (
@@ -18,7 +20,8 @@ import (
 	"github.com/averyfreeman/ansipath/internal/xdg"
 )
 
-const Version = "0.2.0"
+// Version is the semantic version reported by `ansipath --version`.
+const Version = "0.2.1"
 
 type originalFile struct {
 	name string
@@ -26,7 +29,7 @@ type originalFile struct {
 	mode os.FileMode
 }
 
-// Run dispatches one ansipath command and returns its process exit code.
+// Run dispatches one ansipath CLI invocation and returns its process exit code.
 func Run(args []string, in io.Reader, out, errOut io.Writer, assets fs.FS) int {
 	if len(args) == 0 {
 		return render(args, out, errOut, assets)
@@ -55,23 +58,30 @@ func Run(args []string, in io.Reader, out, errOut io.Writer, assets fs.FS) int {
 
 func runRemoveDupes(args []string, in io.Reader, out, errOut io.Writer) int {
 	environmentMode := false
+	noCopy := false
 	for _, arg := range args {
 		switch arg {
 		case "--env":
 			environmentMode = true
+		case "--no-copy":
+			noCopy = true
 		case "--help", "-h":
-			_, _ = io.WriteString(out, "Usage: ansipath remove-dupes [--env]\n")
+			_, _ = io.WriteString(out, "Usage: ansipath remove-dupes [--env [--no-copy]]\n")
 			return 0
 		default:
 			return fail(errOut, "unknown remove-dupes option %q", arg)
 		}
 	}
 
-	if environmentMode {
-		return runEnvironmentCleanup(out)
+	if noCopy && !environmentMode {
+		return fail(errOut, "--no-copy requires --env")
 	}
 
-	environment := environmentMap(os.Environ())
+	if environmentMode {
+		return runEnvironmentCleanup(out, noCopy)
+	}
+
+	environment := shellinit.EnvironmentMap(os.Environ())
 	target, err := install.ResolveTarget(install.ResolveOptions{
 		Environment:  environment,
 		EffectiveUID: os.Geteuid(),
@@ -84,6 +94,7 @@ func runRemoveDupes(args []string, in io.Reader, out, errOut io.Writer) int {
 		return fail(errOut, "no existing supported shell init file found")
 	}
 
+	targetEnv := install.EnvForTarget(environment, target)
 	originals := make([]originalFile, 0)
 	for _, profile := range target.Profiles {
 		original, err := os.ReadFile(profile)
@@ -100,7 +111,7 @@ func runRemoveDupes(args []string, in io.Reader, out, errOut io.Writer) int {
 			Options: shellinit.Options{
 				DataDir:     target.DataDir,
 				BinaryPath:  target.BinaryPath,
-				Environment: environment,
+				Environment: targetEnv,
 			},
 		})
 		if err != nil {
@@ -127,6 +138,15 @@ func runRemoveDupes(args []string, in io.Reader, out, errOut io.Writer) int {
 	_, _ = io.WriteString(out, "Undo? N/y ")
 	answer, readErr := readUndoResponse(in)
 	_, _ = io.WriteString(out, "\n")
+	if errors.Is(readErr, errInterrupted) {
+		if err := restoreOriginals(originals, target.Owner); err != nil {
+			return fail(errOut, "undo changes after interrupt: %v", err)
+		}
+		for _, original := range originals {
+			_, _ = fmt.Fprintf(out, "interrupted: restored %s\n", original.name)
+		}
+		return 130
+	}
 	if readErr != nil && !errors.Is(readErr, io.EOF) {
 		return fail(errOut, "read undo response: %v", readErr)
 	}
@@ -150,10 +170,6 @@ func restoreOriginals(files []originalFile, owner *install.Owner) error {
 	return nil
 }
 
-func shellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
-}
-
 func runInstall(args []string, out, errOut io.Writer, assets fs.FS) int {
 	prefix := ""
 	for index := 0; index < len(args); index++ {
@@ -172,7 +188,7 @@ func runInstall(args []string, out, errOut io.Writer, assets fs.FS) int {
 		}
 	}
 
-	environment := environmentMap(os.Environ())
+	environment := shellinit.EnvironmentMap(os.Environ())
 	target, err := install.ResolveTarget(install.ResolveOptions{
 		Environment:  environment,
 		EffectiveUID: os.Geteuid(),
@@ -226,24 +242,28 @@ func render(args []string, out, errOut io.Writer, assets fs.FS) int {
 	if err != nil {
 		return fail(errOut, "%v", err)
 	}
-	name, definition, err := selectedPalette(catalog, errOut)
+	_, definition, err := selectedPalette(catalog, errOut)
 	if err != nil {
 		return fail(errOut, "%v", err)
 	}
-	_ = name
+
+	style := pathview.Style{
+		Palette:    definition.Colors,
+		Reset:      definition.Reset,
+		YellowBold: definition.YellowBold,
+		DimRed:     definition.DimRed,
+	}
+	if os.Getenv("NO_COLOR") != "" {
+		style = pathview.Style{Palette: []string{""}}
+	}
 
 	pathSource := os.Getenv("PATH")
 	if len(args) == 1 {
 		pathSource = args[0]
 	}
-	output, err := pathview.Render(pathSource, pathview.Style{
-		Palette:    definition.Colors,
-		Reset:      definition.Reset,
-		YellowBold: definition.YellowBold,
-		DimRed:     definition.DimRed,
-	}, nil)
+	output, err := pathview.Render(pathSource, style, nil)
 	if err != nil {
-		return fail(errOut, "Error: %v", err)
+		return fail(errOut, "%v", err)
 	}
 	_, _ = io.WriteString(out, output)
 	return 0
@@ -315,28 +335,10 @@ func selectedPalette(catalog palette.Catalog, errOut io.Writer) (string, palette
 }
 
 func saveSelection(filename, name string) error {
-	directory := filepath.Dir(filename)
-	if err := os.MkdirAll(directory, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filename), 0o700); err != nil {
 		return fmt.Errorf("create state directory: %w", err)
 	}
-	temporary, err := os.CreateTemp(directory, ".palette-*")
-	if err != nil {
-		return fmt.Errorf("create palette state: %w", err)
-	}
-	temporaryName := temporary.Name()
-	defer os.Remove(temporaryName)
-	if err := temporary.Chmod(0o600); err != nil {
-		_ = temporary.Close()
-		return fmt.Errorf("set palette state permissions: %w", err)
-	}
-	if _, err := temporary.WriteString(name + "\n"); err != nil {
-		_ = temporary.Close()
-		return fmt.Errorf("write palette state: %w", err)
-	}
-	if err := temporary.Close(); err != nil {
-		return fmt.Errorf("close palette state: %w", err)
-	}
-	if err := os.Rename(temporaryName, filename); err != nil {
+	if err := install.WriteAtomic(filename, []byte(name+"\n"), 0o600, nil); err != nil {
 		return fmt.Errorf("commit palette state: %w", err)
 	}
 	return nil
@@ -347,17 +349,6 @@ func fail(errOut io.Writer, format string, args ...any) int {
 	return 1
 }
 
-func environmentMap(values []string) map[string]string {
-	result := make(map[string]string, len(values))
-	for _, value := range values {
-		key, raw, ok := strings.Cut(value, "=")
-		if ok {
-			result[key] = raw
-		}
-	}
-	return result
-}
-
 const helpText = `ansipath - colorized PATH diagnostics
 
 Usage:
@@ -365,13 +356,14 @@ Usage:
   ansipath install [--prefix DIR]
   ansipath palette list
   ansipath palette NAME
-  ansipath remove-dupes [--env]
+  ansipath remove-dupes [--env [--no-copy]]
 
 With no command, ansipath renders the current PATH. A positional PATH
-argument renders that value instead.
+argument renders that value instead. Set NO_COLOR to a non-empty value to
+disable ANSI color escape sequences.
 
 remove-dupes edits existing shell-init files, prints an audit trail, and asks
 Undo? N/y. With --env it prints sourceable cleanup commands and a final
 cleaned export; use eval "$(ansipath remove-dupes --env)" to apply it to the
-current shell.
+current shell (pass --no-copy to skip clipboard updates).
 `

@@ -80,3 +80,47 @@ func TestInstallWritesExecutableAssetsAndProfile(t *testing.T) {
 		t.Fatalf("profile was not rewritten:\n%s", profileData)
 	}
 }
+
+func TestWriteAtomicPreservesSymlinkTarget(t *testing.T) {
+	root := t.TempDir()
+	realProfile := filepath.Join(root, "dotfiles", "bashrc")
+	if err := os.MkdirAll(filepath.Dir(realProfile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(realProfile, []byte("original\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkProfile := filepath.Join(root, ".bashrc")
+	if err := os.Symlink(realProfile, linkProfile); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := install.WriteAtomic(linkProfile, []byte("updated\n"), 0o600, nil); err != nil {
+		t.Fatalf("WriteAtomic returned error: %v", err)
+	}
+	info, err := os.Lstat(linkProfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("symlink %q was replaced by a regular file", linkProfile)
+	}
+	got, err := os.ReadFile(realProfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "updated\n" {
+		t.Fatalf("symlink target = %q, want %q", got, "updated\n")
+	}
+}
+
+func TestEnvForTargetOverridesHomeWithoutMutatingCallerMap(t *testing.T) {
+	orig := map[string]string{"HOME": "/root", "SHELL": "/bin/zsh"}
+	got := install.EnvForTarget(orig, install.Target{Home: "/home/avery"})
+	if got["HOME"] != "/home/avery" {
+		t.Fatalf("EnvForTarget HOME = %q, want /home/avery", got["HOME"])
+	}
+	if orig["HOME"] != "/root" {
+		t.Fatalf("caller map was mutated: %#v", orig)
+	}
+}

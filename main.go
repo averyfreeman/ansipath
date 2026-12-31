@@ -1,3 +1,5 @@
+// Command ansipath renders colorized $PATH diagnostics, manages embedded color
+// palettes, installs POSIX shell helpers, and cleans shell initialization files.
 package main
 
 import (

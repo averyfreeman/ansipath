@@ -188,3 +188,112 @@ func TestCleanPathmungeCalls(t *testing.T) {
 		t.Fatalf("dead path remained in cleaned profile:\n%s", cleaned)
 	}
 }
+
+func TestRewritePreservesShellVariablesAndTildeUnexpanded(t *testing.T) {
+	input := "export PATH=\"$CARGO_HOME/bin:~/bin:/opt/static:$PATH\"\n"
+	got, _, err := shellinit.Rewrite(input, shellinit.Options{
+		DataDir:     "/home/avery/.local/share/ansipath/shell_helpers",
+		BinaryPath:  "/home/avery/.local/bin/ansipath",
+		Environment: map[string]string{"HOME": "/root"},
+	})
+	if err != nil {
+		t.Fatalf("Rewrite returned error: %v", err)
+	}
+	if !strings.Contains(got, `pathmunge prepend "$CARGO_HOME/bin"`) {
+		t.Fatalf("unresolved variable was not preserved:\n%s", got)
+	}
+	if !strings.Contains(got, `pathmunge prepend "$HOME/bin"`) {
+		t.Fatalf("tilde was not normalized portably to $HOME:\n%s", got)
+	}
+	if strings.Contains(got, "/root") || strings.Contains(got, "pathmunge prepend '/bin'") {
+		t.Fatalf("variable was corrupted or expanded against /root:\n%s", got)
+	}
+	if !strings.Contains(got, "pathmunge prepend '/opt/static'") {
+		t.Fatalf("static literal path should stay single-quoted:\n%s", got)
+	}
+}
+
+func TestRewriteSupportsSemicolonExportPATH(t *testing.T) {
+	input := "PATH=\"/opt/a:$PATH\"; export PATH\n"
+	got, changes, err := shellinit.Rewrite(input, shellinit.Options{
+		DataDir:    "/data/ansipath",
+		BinaryPath: "/bin/ansipath",
+	})
+	if err != nil {
+		t.Fatalf("Rewrite returned error: %v", err)
+	}
+	if len(changes) != 1 || !strings.Contains(got, "pathmunge prepend '/opt/a'") {
+		t.Fatalf("unexpected rewrite output:\n%s", got)
+	}
+}
+
+func TestCleanPreservesUnresolvedVariablesAndAvoidsEmptyInlineBlock(t *testing.T) {
+	input := strings.Join([]string{
+		`export PATH="$UNSET_VAR/bin:$PATH"`,
+		`if [ -d /missing ]; then export PATH="/missing:$PATH"; fi`,
+	}, "\n") + "\n"
+	got, changes, err := shellinit.Clean(input, shellinit.CleanOptions{
+		Options: shellinit.Options{
+			DataDir:     "/data/ansipath",
+			BinaryPath:  "/bin/ansipath",
+			Environment: map[string]string{"HOME": "/home/avery"},
+		},
+		Exists: func(string) bool { return false },
+	})
+	if err != nil {
+		t.Fatalf("Clean returned error: %v", err)
+	}
+	if len(changes) != 1 || changes[0].Path != "/missing" || changes[0].Line != 2 {
+		t.Fatalf("unexpected changes: %#v", changes)
+	}
+	if !strings.Contains(got, `export PATH="$UNSET_VAR/bin:$PATH"`) {
+		t.Fatalf("unresolved variable line should be preserved:\n%s", got)
+	}
+	if !strings.Contains(got, "if [ -d /missing ]; then\n    :\nfi") {
+		t.Fatalf("empty inline conditional missing POSIX no-op:\n%s", got)
+	}
+}
+
+func TestCleanReportsOriginalLineNumbersAfterManagedBlock(t *testing.T) {
+	block := shellinit.ManagedBlock(shellinit.Options{
+		DataDir:    "/data/ansipath",
+		BinaryPath: "/bin/ansipath",
+	})
+	input := block + "\npathmunge append '/dead'\n"
+	blockLineCount := strings.Count(block, "\n")
+	wantLine := blockLineCount + 2
+
+	_, changes, err := shellinit.Clean(input, shellinit.CleanOptions{
+		Options: shellinit.Options{
+			DataDir:    "/data/ansipath",
+			BinaryPath: "/bin/ansipath",
+		},
+		Exists: func(string) bool { return false },
+	})
+	if err != nil {
+		t.Fatalf("Clean returned error: %v", err)
+	}
+	if len(changes) != 1 || changes[0].Line != wantLine {
+		t.Fatalf("changes = %#v, want line %d", changes, wantLine)
+	}
+}
+
+func TestCleanAvoidsEmptyMultilineIfBlock(t *testing.T) {
+	input := "if [ -d /dead ]; then\n    pathmunge prepend '/dead'\nfi\n"
+	got, changes, err := shellinit.Clean(input, shellinit.CleanOptions{
+		Options: shellinit.Options{
+			DataDir:    "/data/ansipath",
+			BinaryPath: "/bin/ansipath",
+		},
+		Exists: func(string) bool { return false },
+	})
+	if err != nil {
+		t.Fatalf("Clean returned error: %v", err)
+	}
+	if len(changes) != 1 {
+		t.Fatalf("unexpected changes: %#v", changes)
+	}
+	if !strings.Contains(got, "if [ -d /dead ]; then\n    :\nfi") {
+		t.Fatalf("multiline block missing POSIX no-op:\n%s", got)
+	}
+}

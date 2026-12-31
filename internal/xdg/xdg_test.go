@@ -48,3 +48,12 @@ func TestPathsUseLocalDefaults(t *testing.T) {
 		t.Fatalf("StateDir = %q", stateDir)
 	}
 }
+
+func TestDataDirForExplicitValues(t *testing.T) {
+	if got := xdg.DataDirFor("/home/avery", ""); got != "/home/avery/.local/share/ansipath" {
+		t.Fatalf("DataDirFor default = %q", got)
+	}
+	if got := xdg.DataDirFor("/home/avery", "/custom/share"); got != "/custom/share/ansipath" {
+		t.Fatalf("DataDirFor custom = %q", got)
+	}
+}

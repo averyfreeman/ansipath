@@ -1,3 +1,4 @@
+// Package shellinit parses, rewrites, and cleans PATH assignments in POSIX/Bash/Zsh init files.
 package shellinit
 
 import (
@@ -12,25 +13,27 @@ const (
 	endMarker   = "# <<< ansipath shell helpers <<<"
 )
 
-// Options describes the installed paths and environment used while rewriting.
+// Options describes the installed helper paths and environment used while rewriting shell init files.
 type Options struct {
 	DataDir     string
 	BinaryPath  string
 	Environment map[string]string
 }
 
-// Change records one rewritten PATH assignment.
+// Change records one rewritten PATH assignment in a shell init file.
 type Change struct {
 	Line  int
 	Kind  string
 	Paths []string
 }
 
+// CleanOptions configures duplicate and dead PATH entry pruning in a shell init file.
 type CleanOptions struct {
 	Options
 	Exists func(string) bool
 }
 
+// CleanChange records one duplicate or dead PATH entry removed during cleaning.
 type CleanChange struct {
 	Line   int
 	Reason string
@@ -38,20 +41,30 @@ type CleanChange struct {
 }
 
 type sourceLine struct {
-	text   string
-	ending string
+	text    string
+	ending  string
+	lineNum int
 }
 
-type pathSegment struct {
-	raw    string
-	value  string
-	anchor bool
+type parsedValue struct {
+	segments     []string
+	singleQuoted bool
+	trailing     string
 }
 
-var assignmentPattern = regexp.MustCompile(`^([[:space:]]*)(export[[:space:]]+)?PATH[[:space:]]*=[[:space:]]*(.*)$`)
-var pathmungePattern = regexp.MustCompile(`^([[:space:]]*)pathmunge[[:space:]]+(append|prepend)[[:space:]]+(.+)$`)
+type renderedSegment struct {
+	display string
+	arg     string
+}
 
-// Rewrite replaces PATH assignments and ensures the helper loader is first.
+var (
+	assignmentPattern = regexp.MustCompile(`^([[:space:]]*)(export[[:space:]]+)?PATH[[:space:]]*=[[:space:]]*(.*)$`)
+	pathmungePattern  = regexp.MustCompile(`^([[:space:]]*)pathmunge[[:space:]]+(append|prepend)[[:space:]]+(.+)$`)
+	varRefPattern     = regexp.MustCompile(`\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))`)
+)
+
+// Rewrite replaces PATH assignments with idempotent pathmunge calls and inserts
+// the managed helper loader block before generated calls.
 func Rewrite(content string, options Options) (string, []Change, error) {
 	lines := splitLines(content)
 	lines, err := removeManagedBlock(lines)
@@ -59,82 +72,51 @@ func Rewrite(content string, options Options) (string, []Change, error) {
 		return "", nil, err
 	}
 
-	environment := options.Environment
-	if environment == nil {
-		environment = environmentMap(os.Environ())
-	}
-	virtualPath := splitPath(environment["PATH"])
 	changes := make([]Change, 0)
 	rewritten := make([]sourceLine, 0, len(lines))
 
-	for index, line := range lines {
+	for _, line := range lines {
 		match := assignmentPattern.FindStringSubmatch(line.text)
 		if match == nil || strings.HasPrefix(strings.TrimSpace(line.text), "#") {
 			if inline, ok := findInlineAssignment(line.text); ok {
-				segments, err := parseAssignmentValue(inline.value)
+				parsed, err := parseAssignmentValue(inline.value)
 				if err != nil {
-					return "", nil, fmt.Errorf("parse PATH assignment on line %d: %w", index+1, err)
+					return "", nil, fmt.Errorf("parse PATH assignment on line %d: %w", line.lineNum, err)
 				}
-				replacement, resultPath, paths, err := rewriteAssignment(inline.indent+"    ", segments, virtualPath, environment)
+				replacement, paths, err := rewriteAssignment(inline.indent+"    ", parsed)
 				if err != nil {
-					return "", nil, fmt.Errorf("rewrite PATH assignment on line %d: %w", index+1, err)
+					return "", nil, fmt.Errorf("rewrite PATH assignment on line %d: %w", line.lineNum, err)
 				}
-				virtualPath = resultPath
-				for _, replacementLine := range wrapInlineAssignment(inline.prefix, inline.suffix, replacement) {
-					rewritten = append(rewritten, sourceLine{text: replacementLine, ending: ""})
+				for _, replacementLine := range wrapInlineAssignment(inline.prefix, inline.suffix, inline.indent+"    ", replacement) {
+					rewritten = append(rewritten, sourceLine{text: replacementLine})
 				}
-				changes = append(changes, Change{Line: index + 1, Kind: "path assignment", Paths: paths})
+				changes = append(changes, Change{Line: line.lineNum, Kind: "path assignment", Paths: paths})
 				continue
 			}
 			rewritten = append(rewritten, line)
 			continue
 		}
 
-		segments, err := parseAssignmentValue(match[3])
+		parsed, err := parseAssignmentValue(match[3])
 		if err != nil {
-			return "", nil, fmt.Errorf("parse PATH assignment on line %d: %w", index+1, err)
+			return "", nil, fmt.Errorf("parse PATH assignment on line %d: %w", line.lineNum, err)
 		}
-		replacement, resultPath, paths, err := rewriteAssignment(match[1], segments, virtualPath, environment)
+		replacement, paths, err := rewriteAssignment(match[1], parsed)
 		if err != nil {
-			return "", nil, fmt.Errorf("rewrite PATH assignment on line %d: %w", index+1, err)
+			return "", nil, fmt.Errorf("rewrite PATH assignment on line %d: %w", line.lineNum, err)
 		}
-		virtualPath = resultPath
 		for _, replacementLine := range replacement {
-			rewritten = append(rewritten, sourceLine{text: replacementLine, ending: ""})
+			rewritten = append(rewritten, sourceLine{text: replacementLine})
 		}
-		changes = append(changes, Change{Line: index + 1, Kind: "path assignment", Paths: paths})
+		changes = append(changes, Change{Line: line.lineNum, Kind: "path assignment", Paths: paths})
 	}
 
 	eol := detectLineEnding(lines)
-	if eol == "" {
-		eol = "\n"
-	}
-	for index := range rewritten {
-		if rewritten[index].ending == "" {
-			rewritten[index].ending = eol
-		}
-	}
-
-	blockLines := splitLines(ManagedBlock(options))
-	for index := range blockLines {
-		blockLines[index].ending = eol
-	}
-	insertAt := 0
-	if len(rewritten) > 0 && strings.HasPrefix(rewritten[0].text, "#!") {
-		insertAt = 1
-	}
-	inserted := make([]sourceLine, 0, len(rewritten)+len(blockLines)+1)
-	inserted = append(inserted, rewritten[:insertAt]...)
-	inserted = append(inserted, blockLines...)
-	if len(rewritten) > insertAt && strings.TrimSpace(rewritten[insertAt].text) != "" {
-		inserted = append(inserted, sourceLine{text: "", ending: eol})
-	}
-	inserted = append(inserted, rewritten[insertAt:]...)
-
-	return renderLines(inserted), changes, nil
+	return renderLines(insertManagedBlock(rewritten, options, eol)), changes, nil
 }
 
-// Clean removes duplicate and dead literal PATH entries from a profile.
+// Clean removes duplicate and dead PATH entries from a shell init file while
+// preserving unresolved shell variables and valid compound shell syntax.
 func Clean(content string, options CleanOptions) (string, []CleanChange, error) {
 	lines := splitLines(content)
 	withoutBlock, err := removeManagedBlock(lines)
@@ -143,33 +125,29 @@ func Clean(content string, options CleanOptions) (string, []CleanChange, error) 
 	}
 	environment := options.Environment
 	if environment == nil {
-		environment = environmentMap(os.Environ())
+		environment = EnvironmentMap(os.Environ())
 	}
 	exists := options.Exists
 	if exists == nil {
-		exists = func(path string) bool {
-			_, err := os.Stat(path)
-			return err == nil
-		}
+		exists = isExistingDir
 	}
-	virtualPath := splitPath(environment["PATH"])
+
 	seen := make(map[string]struct{})
 	changes := make([]CleanChange, 0)
 	rewritten := make([]sourceLine, 0, len(withoutBlock))
 
-	for index, line := range withoutBlock {
+	for idx, line := range withoutBlock {
 		match := assignmentPattern.FindStringSubmatch(line.text)
 		if match == nil || strings.HasPrefix(strings.TrimSpace(line.text), "#") {
 			if inline, ok := findInlineAssignment(line.text); ok {
-				replacement, resultPath, resultSeen, cleanChanges, removed, err := cleanAssignment(inline.value, virtualPath, seen, exists, environment, inline.indent+"    ", index+1)
+				replacement, resultSeen, cleanChanges, removed, err := cleanAssignment(inline.value, seen, exists, environment, inline.indent+"    ", line.lineNum)
 				if err != nil {
 					return "", nil, err
 				}
-				virtualPath = resultPath
 				seen = resultSeen
 				changes = append(changes, cleanChanges...)
 				if removed {
-					for _, replacementLine := range wrapInlineAssignment(inline.prefix, inline.suffix, replacement) {
+					for _, replacementLine := range wrapInlineAssignment(inline.prefix, inline.suffix, inline.indent+"    ", replacement) {
 						rewritten = append(rewritten, sourceLine{text: replacementLine})
 					}
 				} else {
@@ -178,38 +156,40 @@ func Clean(content string, options CleanOptions) (string, []CleanChange, error) 
 				continue
 			}
 			if call, ok := parsePathmunge(line.text); ok {
-				value, err := expandSegment(call.value, environment)
-				if err == nil && value != "" && !strings.Contains(value, ":") {
+				key, resolved, expandable, err := resolveForCheck(call.value, call.singleQuoted, environment)
+				if err == nil && key != "" && !strings.Contains(resolved, ":") {
 					reason := ""
-					if _, duplicate := seen[value]; duplicate {
+					if _, duplicate := seen[key]; duplicate {
 						reason = "duplicate"
-					} else if !exists(value) {
+					} else if expandable && !exists(resolved) {
 						reason = "dead"
 					}
 					if reason != "" {
-						changes = append(changes, CleanChange{Line: index + 1, Reason: reason, Path: value})
+						changes = append(changes, CleanChange{Line: line.lineNum, Reason: reason, Path: key})
+						if needsBlockNoop(rewritten, withoutBlock[idx+1:]) {
+							rewritten = append(rewritten, sourceLine{text: leadingWhitespace(line.text) + ":"})
+						}
 						continue
 					}
-					seen[value] = struct{}{}
-					if call.kind == "prepend" {
-						virtualPath = append([]string{value}, virtualPath...)
-					} else {
-						virtualPath = append(virtualPath, value)
-					}
+					seen[key] = struct{}{}
 				}
 			}
 			rewritten = append(rewritten, line)
 			continue
 		}
-		replacement, resultPath, resultSeen, cleanChanges, removed, err := cleanAssignment(match[3], virtualPath, seen, exists, environment, match[1], index+1)
+
+		replacement, resultSeen, cleanChanges, removed, err := cleanAssignment(match[3], seen, exists, environment, match[1], line.lineNum)
 		if err != nil {
 			return "", nil, err
 		}
-		virtualPath = resultPath
 		seen = resultSeen
 		changes = append(changes, cleanChanges...)
 		if !removed {
 			rewritten = append(rewritten, line)
+			continue
+		}
+		if len(replacement) == 0 && needsBlockNoop(rewritten, withoutBlock[idx+1:]) {
+			rewritten = append(rewritten, sourceLine{text: match[1] + ":"})
 			continue
 		}
 		for _, replacementLine := range replacement {
@@ -221,42 +201,19 @@ func Clean(content string, options CleanOptions) (string, []CleanChange, error) 
 		return content, nil, nil
 	}
 	eol := detectLineEnding(lines)
-	if eol == "" {
-		eol = "\n"
-	}
-	for index := range rewritten {
-		if rewritten[index].ending == "" {
-			rewritten[index].ending = eol
-		}
-	}
-	blockLines := splitLines(ManagedBlock(options.Options))
-	for index := range blockLines {
-		blockLines[index].ending = eol
-	}
-	insertAt := 0
-	if len(rewritten) > 0 && strings.HasPrefix(rewritten[0].text, "#!") {
-		insertAt = 1
-	}
-	inserted := make([]sourceLine, 0, len(rewritten)+len(blockLines)+1)
-	inserted = append(inserted, rewritten[:insertAt]...)
-	inserted = append(inserted, blockLines...)
-	if len(rewritten) > insertAt && strings.TrimSpace(rewritten[insertAt].text) != "" {
-		inserted = append(inserted, sourceLine{text: "", ending: eol})
-	}
-	inserted = append(inserted, rewritten[insertAt:]...)
-	return renderLines(inserted), changes, nil
+	return renderLines(insertManagedBlock(rewritten, options.Options, eol)), changes, nil
 }
 
-func cleanAssignment(rawValue string, current []string, seen map[string]struct{}, exists func(string) bool, environment map[string]string, indent string, lineNumber int) ([]string, []string, map[string]struct{}, []CleanChange, bool, error) {
-	rawSegments, err := parseAssignmentValue(rawValue)
+func cleanAssignment(rawValue string, seen map[string]struct{}, exists func(string) bool, environment map[string]string, indent string, lineNumber int) ([]string, map[string]struct{}, []CleanChange, bool, error) {
+	parsed, err := parseAssignmentValue(rawValue)
 	if err != nil {
-		return nil, nil, nil, nil, false, fmt.Errorf("parse PATH assignment on line %d: %w", lineNumber, err)
+		return nil, nil, nil, false, fmt.Errorf("parse PATH assignment on line %d: %w", lineNumber, err)
 	}
 	anchorIndex := -1
-	for segmentIndex, raw := range rawSegments {
+	for segmentIndex, raw := range parsed.segments {
 		if isPATHAnchor(strings.TrimSpace(raw)) {
 			if anchorIndex >= 0 {
-				return nil, nil, nil, nil, false, fmt.Errorf("multiple PATH anchors are not supported on line %d", lineNumber)
+				return nil, nil, nil, false, fmt.Errorf("multiple PATH anchors are not supported on line %d", lineNumber)
 			}
 			anchorIndex = segmentIndex
 		}
@@ -265,80 +222,74 @@ func cleanAssignment(rawValue string, current []string, seen map[string]struct{}
 	if anchorIndex < 0 {
 		assignmentSeen = make(map[string]struct{})
 	}
-	before := make([]string, 0)
-	after := make([]string, 0)
-	literalIndex := 0
+	before := make([]renderedSegment, 0)
+	after := make([]renderedSegment, 0)
 	removed := false
 	changes := make([]CleanChange, 0)
-	for _, raw := range rawSegments {
+
+	for segmentIndex, raw := range parsed.segments {
 		trimmed := strings.TrimSpace(raw)
 		if isPATHAnchor(trimmed) {
-			literalIndex++
 			continue
 		}
-		value, err := expandSegment(trimmed, environment)
-		if err != nil {
-			return nil, nil, nil, nil, false, fmt.Errorf("expand PATH assignment on line %d: %w", lineNumber, err)
+		if trimmed == "" {
+			continue
 		}
-		if value == "" {
-			literalIndex++
+		key, resolved, expandable, err := resolveForCheck(trimmed, parsed.singleQuoted, environment)
+		if err != nil {
+			return nil, nil, nil, false, fmt.Errorf("expand PATH assignment on line %d: %w", lineNumber, err)
+		}
+		if key == "" {
 			continue
 		}
 		reason := ""
-		if _, duplicate := assignmentSeen[value]; duplicate {
+		if _, duplicate := assignmentSeen[key]; duplicate {
 			reason = "duplicate"
-		} else if !exists(value) {
+		} else if expandable && !exists(resolved) {
 			reason = "dead"
 		}
 		if reason != "" {
-			changes = append(changes, CleanChange{Line: lineNumber, Reason: reason, Path: value})
+			changes = append(changes, CleanChange{Line: lineNumber, Reason: reason, Path: key})
 			removed = true
-			literalIndex++
 			continue
 		}
-		assignmentSeen[value] = struct{}{}
-		if anchorIndex >= 0 && literalIndex < anchorIndex {
-			before = append(before, value)
-		} else {
-			after = append(after, value)
+		assignmentSeen[key] = struct{}{}
+		formatted, err := formatSegment(trimmed, parsed.singleQuoted)
+		if err != nil {
+			return nil, nil, nil, false, fmt.Errorf("format PATH assignment on line %d: %w", lineNumber, err)
 		}
-		literalIndex++
+		if anchorIndex >= 0 && segmentIndex < anchorIndex {
+			before = append(before, formatted)
+		} else {
+			after = append(after, formatted)
+		}
 	}
-	resultPath := make([]string, 0)
-	if anchorIndex < 0 {
-		resultPath = append(resultPath, after...)
-	} else {
-		resultPath = append(resultPath, before...)
-		resultPath = append(resultPath, current...)
-		resultPath = append(resultPath, after...)
-	}
+
 	if !removed {
-		return nil, resultPath, assignmentSeen, changes, false, nil
+		return nil, assignmentSeen, changes, false, nil
 	}
 	replacement := make([]string, 0, len(before)+len(after)+1)
 	if anchorIndex < 0 {
 		replacement = append(replacement, indent+"PATH=; export PATH")
-		for _, value := range after {
-			replacement = append(replacement, indent+"pathmunge append "+shellQuote(value))
+		for _, segment := range after {
+			replacement = append(replacement, indent+"pathmunge append "+segment.arg)
 		}
 	} else {
 		for valueIndex := len(before) - 1; valueIndex >= 0; valueIndex-- {
-			replacement = append(replacement, indent+"pathmunge prepend "+shellQuote(before[valueIndex]))
+			replacement = append(replacement, indent+"pathmunge prepend "+before[valueIndex].arg)
 		}
-		for _, value := range after {
-			replacement = append(replacement, indent+"pathmunge append "+shellQuote(value))
+		for _, segment := range after {
+			replacement = append(replacement, indent+"pathmunge append "+segment.arg)
 		}
 	}
-	return replacement, resultPath, assignmentSeen, changes, true, nil
+	return replacement, assignmentSeen, changes, true, nil
 }
 
-// CleanPathValue returns a cleaned PATH value and its audit changes.
+// CleanPathValue returns a deduplicated PATH string with dead or non-directory
+// entries removed, along with the audit trail of removed entries.
 func CleanPathValue(value string, exists func(string) bool) (string, []CleanChange) {
 	if exists == nil {
-		exists = func(path string) bool {
-			_, err := os.Stat(path)
-			return err == nil
-		}
+		exists = isExistingDir
 	}
 	seen := make(map[string]struct{})
 	cleaned := make([]string, 0)
@@ -358,107 +309,244 @@ func CleanPathValue(value string, exists func(string) bool) (string, []CleanChan
 	return strings.Join(cleaned, ":"), changes
 }
 
-// ManagedBlock returns the sourceable helper loader for an installed binary.
+// ManagedBlock returns the sourceable helper loader block placed in shell init files.
 func ManagedBlock(options Options) string {
 	return strings.Join([]string{
 		beginMarker,
-		"ANSIPATH_BIN=" + shellQuote(options.BinaryPath),
+		"ANSIPATH_BIN=" + ShellQuote(options.BinaryPath),
 		"export ANSIPATH_BIN",
-		"if [ -r " + shellQuote(options.DataDir+"/whichfunc.sh") + " ]; then",
-		"    . " + shellQuote(options.DataDir+"/whichfunc.sh"),
+		"if [ -r " + ShellQuote(options.DataDir+"/whichfunc.sh") + " ]; then",
+		"    . " + ShellQuote(options.DataDir+"/whichfunc.sh"),
 		"fi",
-		"if [ -r " + shellQuote(options.DataDir+"/pathmunge.sh") + " ]; then",
-		"    . " + shellQuote(options.DataDir+"/pathmunge.sh"),
+		"if [ -r " + ShellQuote(options.DataDir+"/pathmunge.sh") + " ]; then",
+		"    . " + ShellQuote(options.DataDir+"/pathmunge.sh"),
 		"fi",
 		endMarker,
 	}, "\n") + "\n"
 }
 
-func rewriteAssignment(indent string, rawSegments []string, current []string, environment map[string]string) ([]string, []string, []string, error) {
-	segments := make([]pathSegment, 0, len(rawSegments))
+// ShellQuote wraps value in POSIX single quotes, escaping embedded single quotes.
+func ShellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+// EnvironmentMap converts an os.Environ-style KEY=VALUE slice into a map.
+func EnvironmentMap(values []string) map[string]string {
+	result := make(map[string]string, len(values))
+	for _, value := range values {
+		key, raw, ok := strings.Cut(value, "=")
+		if ok {
+			result[key] = raw
+		}
+	}
+	return result
+}
+
+func rewriteAssignment(indent string, parsed parsedValue) ([]string, []string, error) {
+	type item struct {
+		anchor  bool
+		segment renderedSegment
+	}
+	items := make([]item, 0, len(parsed.segments))
 	anchorIndex := -1
-	for _, raw := range rawSegments {
+	for _, raw := range parsed.segments {
 		trimmed := strings.TrimSpace(raw)
 		if isPATHAnchor(trimmed) {
 			if anchorIndex >= 0 {
-				return nil, nil, nil, fmt.Errorf("multiple PATH anchors are not supported")
+				return nil, nil, fmt.Errorf("multiple PATH anchors are not supported")
 			}
-			anchorIndex = len(segments)
-			segments = append(segments, pathSegment{raw: trimmed, anchor: true})
+			anchorIndex = len(items)
+			items = append(items, item{anchor: true})
 			continue
 		}
-		value, err := expandSegment(trimmed, environment)
+		if trimmed == "" {
+			continue
+		}
+		formatted, err := formatSegment(trimmed, parsed.singleQuoted)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, err
 		}
-		if value == "" {
-			continue
-		}
-		segments = append(segments, pathSegment{raw: trimmed, value: value})
+		items = append(items, item{segment: formatted})
 	}
 
-	result := make([]string, 0)
-	replacement := make([]string, 0)
-	paths := make([]string, 0)
+	replacement := make([]string, 0, len(items)+1)
+	paths := make([]string, 0, len(items))
 	if anchorIndex < 0 {
 		replacement = append(replacement, indent+"PATH=; export PATH")
-		for _, segment := range segments {
-			result = append(result, segment.value)
-			paths = append(paths, segment.value)
-			replacement = append(replacement, indent+"pathmunge append "+shellQuote(segment.value))
+		for _, entry := range items {
+			paths = append(paths, entry.segment.display)
+			replacement = append(replacement, indent+"pathmunge append "+entry.segment.arg)
 		}
-		return replacement, result, paths, nil
+		return replacement, paths, nil
 	}
 
-	before := make([]string, 0, anchorIndex)
-	for _, segment := range segments[:anchorIndex] {
-		before = append(before, segment.value)
-	}
-	after := make([]string, 0, len(segments)-anchorIndex-1)
-	for _, segment := range segments[anchorIndex+1:] {
-		after = append(after, segment.value)
-	}
-	result = append(result, before...)
-	result = append(result, current...)
-	result = append(result, after...)
-
+	before := items[:anchorIndex]
+	after := items[anchorIndex+1:]
 	for index := len(before) - 1; index >= 0; index-- {
-		paths = append(paths, before[index])
-		replacement = append(replacement, indent+"pathmunge prepend "+shellQuote(before[index]))
+		paths = append(paths, before[index].segment.display)
+		replacement = append(replacement, indent+"pathmunge prepend "+before[index].segment.arg)
 	}
-	for _, value := range after {
-		paths = append(paths, value)
-		replacement = append(replacement, indent+"pathmunge append "+shellQuote(value))
+	for _, entry := range after {
+		paths = append(paths, entry.segment.display)
+		replacement = append(replacement, indent+"pathmunge append "+entry.segment.arg)
 	}
-	return replacement, result, paths, nil
+	return replacement, paths, nil
 }
 
-func parseAssignmentValue(value string) ([]string, error) {
+// formatSegment preserves shell variables and leading tildes unexpanded in
+// generated pathmunge calls, double-quoting variable expressions and
+// single-quoting literal paths.
+func formatSegment(segment string, singleQuoted bool) (renderedSegment, error) {
+	if !singleQuoted && (strings.Contains(segment, "$(") || strings.Contains(segment, "`")) {
+		return renderedSegment{}, fmt.Errorf("command substitution in PATH segment is unsupported")
+	}
+	if singleQuoted {
+		return renderedSegment{display: segment, arg: ShellQuote(segment)}, nil
+	}
+	normalized := segment
+	if normalized == "~" {
+		normalized = "$HOME"
+	} else if strings.HasPrefix(normalized, "~/") {
+		normalized = "$HOME" + normalized[1:]
+	}
+	if strings.Contains(normalized, "$") {
+		return renderedSegment{display: normalized, arg: shellDoubleQuote(normalized)}, nil
+	}
+	return renderedSegment{display: normalized, arg: ShellQuote(normalized)}, nil
+}
+
+// resolveForCheck resolves a segment in-memory for duplicate and existence
+// checks without altering what gets written back to the profile.
+// If any referenced shell variable is unset in environment, expandable is false
+// so Clean will not mistakenly treat a dynamic path as dead.
+func resolveForCheck(segment string, singleQuoted bool, environment map[string]string) (key string, resolved string, expandable bool, err error) {
+	if !singleQuoted && (strings.Contains(segment, "$(") || strings.Contains(segment, "`")) {
+		return "", "", false, fmt.Errorf("command substitution in PATH segment is unsupported")
+	}
+	if singleQuoted {
+		return segment, segment, true, nil
+	}
+
+	normalized := segment
+	if normalized == "~" {
+		normalized = "$HOME"
+	} else if strings.HasPrefix(normalized, "~/") {
+		normalized = "$HOME" + normalized[1:]
+	}
+
+	unresolved := false
+	expanded := varRefPattern.ReplaceAllStringFunc(normalized, func(match string) string {
+		sub := varRefPattern.FindStringSubmatch(match)
+		name := sub[1]
+		if name == "" {
+			name = sub[2]
+		}
+		val, ok := environment[name]
+		if !ok || val == "" {
+			unresolved = true
+			return match
+		}
+		return val
+	})
+	if unresolved {
+		return normalized, "", false, nil
+	}
+	return expanded, expanded, true, nil
+}
+
+func shellDoubleQuote(value string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for i := 0; i < len(value); i++ {
+		switch value[i] {
+		case '"', '\\', '`':
+			b.WriteByte('\\')
+			b.WriteByte(value[i])
+		default:
+			b.WriteByte(value[i])
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+func parseAssignmentValue(value string) (parsedValue, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return nil, nil
+		return parsedValue{}, nil
 	}
 	if value[0] == '"' || value[0] == '\'' {
 		quote := value[0]
-		end := -1
-		for index := 1; index < len(value); index++ {
-			if value[index] == quote && value[index-1] != '\\' {
-				end = index
-				break
-			}
-		}
+		end := findClosingQuote(value, quote)
 		if end < 0 {
-			return nil, fmt.Errorf("unterminated quote")
+			return parsedValue{}, fmt.Errorf("unterminated quote")
 		}
 		trailing := strings.TrimSpace(value[end+1:])
-		if trailing != "" && !strings.HasPrefix(trailing, "#") {
-			return nil, fmt.Errorf("unexpected text after quoted value")
+		if !isAllowedTrailing(trailing) {
+			return parsedValue{}, fmt.Errorf("unexpected text after quoted value")
 		}
-		value = value[1:end]
-	} else if fields := strings.Fields(value); len(fields) > 0 {
-		value = fields[0]
+		inner := value[1:end]
+		return parsedValue{
+			segments:     strings.Split(inner, ":"),
+			singleQuoted: quote == '\'',
+			trailing:     trailing,
+		}, nil
 	}
-	return strings.Split(value, ":"), nil
+
+	// Unquoted value: stop at first unescaped whitespace, comment, or semicolon.
+	end := len(value)
+	for i := 0; i < len(value); i++ {
+		if value[i] == '\\' && i+1 < len(value) {
+			i++
+			continue
+		}
+		if value[i] == ' ' || value[i] == '\t' || value[i] == ';' || value[i] == '#' {
+			end = i
+			break
+		}
+	}
+	trailing := strings.TrimSpace(value[end:])
+	if !isAllowedTrailing(trailing) {
+		return parsedValue{}, fmt.Errorf("unexpected text after unquoted value")
+	}
+	return parsedValue{
+		segments: strings.Split(value[:end], ":"),
+		trailing: trailing,
+	}, nil
+}
+
+func findClosingQuote(value string, quote byte) int {
+	for index := 1; index < len(value); index++ {
+		if quote == '"' && value[index] == '\\' {
+			index++
+			continue
+		}
+		if value[index] == quote {
+			return index
+		}
+	}
+	return -1
+}
+
+func isAllowedTrailing(trailing string) bool {
+	if trailing == "" || strings.HasPrefix(trailing, "#") {
+		return true
+	}
+	if strings.HasPrefix(trailing, ";") {
+		rest := strings.TrimSpace(trailing[1:])
+		if rest == "" || strings.HasPrefix(rest, "#") {
+			return true
+		}
+		// Allow `PATH=...; export PATH` (optional trailing comment).
+		if strings.HasPrefix(rest, "export") {
+			afterExport := strings.TrimSpace(rest[len("export"):])
+			if afterExport == "PATH" || strings.HasPrefix(afterExport, "PATH ") || strings.HasPrefix(afterExport, "PATH\t") || strings.HasPrefix(afterExport, "PATH#") {
+				rem := strings.TrimSpace(afterExport[len("PATH"):])
+				return rem == "" || strings.HasPrefix(rem, "#")
+			}
+		}
+	}
+	return false
 }
 
 type inlineAssignment struct {
@@ -557,7 +645,7 @@ func shellCommandEnd(line string, start int) int {
 	return len(line)
 }
 
-func wrapInlineAssignment(prefix, suffix string, replacement []string) []string {
+func wrapInlineAssignment(prefix, suffix, bodyIndent string, replacement []string) []string {
 	prefix = strings.TrimRight(prefix, " \t")
 	if strings.HasSuffix(prefix, ";") {
 		prefix = strings.TrimRight(prefix[:len(prefix)-1], " \t")
@@ -566,15 +654,61 @@ func wrapInlineAssignment(prefix, suffix string, replacement []string) []string 
 	if strings.HasPrefix(suffix, ";") {
 		suffix = strings.TrimSpace(suffix[1:])
 	}
-	wrapped := make([]string, 0, len(replacement)+2)
+	wrapped := make([]string, 0, len(replacement)+3)
 	if prefix != "" {
 		wrapped = append(wrapped, prefix)
 	}
-	wrapped = append(wrapped, replacement...)
+	if len(replacement) == 0 && (isBlockOpener(prefix) || isBlockCloser(suffix)) {
+		wrapped = append(wrapped, bodyIndent+":")
+	} else {
+		wrapped = append(wrapped, replacement...)
+	}
 	if suffix != "" {
 		wrapped = append(wrapped, suffix)
 	}
 	return wrapped
+}
+
+func needsBlockNoop(prev []sourceLine, next []sourceLine) bool {
+	prevText := ""
+	for i := len(prev) - 1; i >= 0; i-- {
+		trimmed := strings.TrimSpace(prev[i].text)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		prevText = trimmed
+		break
+	}
+	nextText := ""
+	for i := 0; i < len(next); i++ {
+		trimmed := strings.TrimSpace(next[i].text)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		nextText = trimmed
+		break
+	}
+	return isBlockOpener(prevText) && isBlockCloser(nextText)
+}
+
+func isBlockOpener(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	for _, kw := range []string{"then", "else", "do", "{"} {
+		if trimmed == kw || strings.HasSuffix(trimmed, " "+kw) || strings.HasSuffix(trimmed, "\t"+kw) || strings.HasSuffix(trimmed, ";"+kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func isBlockCloser(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	for _, kw := range []string{"fi", "elif", "else", "done", "}"} {
+		if trimmed == kw || strings.HasPrefix(trimmed, kw+" ") || strings.HasPrefix(trimmed, kw+"\t") || strings.HasPrefix(trimmed, kw+";") {
+			return true
+		}
+	}
+	return false
 }
 
 func isCommandBoundary(char byte) bool {
@@ -593,21 +727,10 @@ func leadingWhitespace(value string) string {
 	return value[:end]
 }
 
-func expandSegment(segment string, environment map[string]string) (string, error) {
-	if strings.Contains(segment, "$(") || strings.Contains(segment, "`") {
-		return "", fmt.Errorf("command substitution in PATH segment is unsupported")
-	}
-	if home := environment["HOME"]; home != "" && strings.HasPrefix(segment, "~/") {
-		segment = home + segment[1:]
-	}
-	return os.Expand(segment, func(key string) string {
-		return environment[key]
-	}), nil
-}
-
 type pathmungeCall struct {
-	kind  string
-	value string
+	kind         string
+	value        string
+	singleQuoted bool
 }
 
 func parsePathmunge(line string) (pathmungeCall, bool) {
@@ -615,40 +738,44 @@ func parsePathmunge(line string) (pathmungeCall, bool) {
 	if match == nil {
 		return pathmungeCall{}, false
 	}
-	value, ok := parseShellWord(match[3])
+	value, singleQuoted, ok := parseShellWord(match[3])
 	if !ok {
 		return pathmungeCall{}, false
 	}
-	return pathmungeCall{kind: match[2], value: value}, true
+	return pathmungeCall{kind: match[2], value: value, singleQuoted: singleQuoted}, true
 }
 
-func parseShellWord(value string) (string, bool) {
+func parseShellWord(value string) (string, bool, bool) {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return "", false
+		return "", false, false
 	}
 	if value[0] == '\'' || value[0] == '"' {
 		quote := value[0]
-		for index := 1; index < len(value); index++ {
-			if value[index] == quote && value[index-1] != '\\' {
-				trailing := strings.TrimSpace(value[index+1:])
-				if trailing != "" && !strings.HasPrefix(trailing, "#") {
-					return "", false
-				}
-				return value[1:index], true
-			}
+		end := findClosingQuote(value, quote)
+		if end < 0 {
+			return "", false, false
 		}
-		return "", false
+		trailing := strings.TrimSpace(value[end+1:])
+		if trailing != "" && !strings.HasPrefix(trailing, "#") {
+			return "", false, false
+		}
+		return value[1:end], quote == '\'', true
 	}
 	fields := strings.Fields(value)
 	if len(fields) == 0 || (len(fields) > 1 && !strings.HasPrefix(fields[1], "#")) {
-		return "", false
+		return "", false, false
 	}
-	return fields[0], true
+	return fields[0], false, true
 }
 
 func isPATHAnchor(segment string) bool {
 	return segment == "$PATH" || segment == "${PATH}" || segment == "PATH"
+}
+
+func isExistingDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 func splitPath(value string) []string {
@@ -665,19 +792,31 @@ func splitPath(value string) []string {
 	return result
 }
 
-func shellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
-}
-
-func environmentMap(values []string) map[string]string {
-	result := make(map[string]string, len(values))
-	for _, value := range values {
-		key, raw, ok := strings.Cut(value, "=")
-		if ok {
-			result[key] = raw
+func insertManagedBlock(lines []sourceLine, options Options, eol string) []sourceLine {
+	if eol == "" {
+		eol = "\n"
+	}
+	for index := range lines {
+		if lines[index].ending == "" {
+			lines[index].ending = eol
 		}
 	}
-	return result
+	blockLines := splitLines(ManagedBlock(options))
+	for index := range blockLines {
+		blockLines[index].ending = eol
+	}
+	insertAt := 0
+	if len(lines) > 0 && strings.HasPrefix(lines[0].text, "#!") {
+		insertAt = 1
+	}
+	inserted := make([]sourceLine, 0, len(lines)+len(blockLines)+1)
+	inserted = append(inserted, lines[:insertAt]...)
+	inserted = append(inserted, blockLines...)
+	if len(lines) > insertAt && strings.TrimSpace(lines[insertAt].text) != "" {
+		inserted = append(inserted, sourceLine{text: "", ending: eol})
+	}
+	inserted = append(inserted, lines[insertAt:]...)
+	return inserted
 }
 
 func splitLines(content string) []sourceLine {
@@ -700,7 +839,7 @@ func splitLines(content string) []sourceLine {
 				text = strings.TrimSuffix(text, "\r")
 			}
 		}
-		lines = append(lines, sourceLine{text: text, ending: ending})
+		lines = append(lines, sourceLine{text: text, ending: ending, lineNum: index + 1})
 	}
 	return lines
 }
@@ -726,7 +865,6 @@ func detectLineEnding(lines []sourceLine) string {
 func removeManagedBlock(lines []sourceLine) ([]sourceLine, error) {
 	result := make([]sourceLine, 0, len(lines))
 	inBlock := false
-	found := false
 	for _, line := range lines {
 		switch strings.TrimSpace(line.text) {
 		case beginMarker:
@@ -734,7 +872,6 @@ func removeManagedBlock(lines []sourceLine) ([]sourceLine, error) {
 				return nil, fmt.Errorf("nested helper marker block")
 			}
 			inBlock = true
-			found = true
 		case endMarker:
 			if !inBlock {
 				return nil, fmt.Errorf("helper end marker without start")
@@ -749,6 +886,5 @@ func removeManagedBlock(lines []sourceLine) ([]sourceLine, error) {
 	if inBlock {
 		return nil, fmt.Errorf("unterminated helper marker block")
 	}
-	_ = found
 	return result, nil
 }

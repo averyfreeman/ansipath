@@ -47,32 +47,42 @@ ansipath palette dracula # select a palette for future runs
 ansipath remove-dupes    # clean existing shell-init PATH assignments
 ```
 
+Set `NO_COLOR=1` (or any non-empty value) to disable ANSI escape sequences
+while keeping line-by-line output and duplicate/broken-path diagnostics.
+
 `remove-dupes` prints every changed file, line, and path. It then asks
-`Undo? N/y`; entering `y` restores the original files. To inspect an
-environment value and apply cleanup to the current shell, use:
+`Undo? N/y`; entering `y` restores the original files (pressing `Ctrl-C` also
+restores the original files and exits `130`). To inspect an environment value
+and apply cleanup to the current shell, use:
 
 ```sh
 eval "$(ansipath remove-dupes --env)"
 ```
 
-The environment mode emits shell-safe audit comments, one `pathmunge remove`
-call for each entry being removed, and a final cleaned `export PATH=...` line.
-Duplicate entries are removed `N-1` times so one copy remains. The final export
-is copied to the clipboard automatically when a supported clipboard utility is
-available; otherwise, copy that last line manually. It does not prompt because
-a child process cannot directly change its parent shell.
+Pass `--no-copy` alongside `--env` to skip clipboard updates (useful in
+scripts). The environment mode emits shell-safe audit comments, one
+`pathmunge remove` call for each entry being removed, and a final cleaned
+`export PATH=...` line. Duplicate entries are removed `N-1` times so one copy
+remains. The final export is copied to the clipboard automatically when a
+supported clipboard utility is available (unless `--no-copy` is passed);
+otherwise, copy that last line manually. It does not prompt because a child
+process cannot directly change its parent shell.
 
-The shell rewriter recognizes `export PATH="..."`, `PATH="..."`, and bare
-`PATH` anchors. It loads `pathmunge` before generated calls, preserves the
-execution context of functions and conditionals, and keeps discovered path
-ordering deterministic.
+The shell rewriter recognizes `export PATH="..."`, `PATH="..."`, `PATH=...;
+export PATH`, and bare `PATH` anchors. It loads `pathmunge` before generated
+calls, preserves unresolved `$VAR` and `~` references, preserves the execution
+context of functions and conditionals, and keeps discovered path ordering
+deterministic.
 
 ## Development
 
 ```sh
-go test ./...
+test -z "$(gofmt -l .)"
 go vet ./...
-go build -trimpath -o ansipath .
+go test -v -race ./...
+sh shell_helpers/pathmunge_test.sh
+sh shell_helpers/whichfunc_test.sh
+CGO_ENABLED=0 go build -trimpath -o ansipath .
 ```
 
 Palettes are JSON files in `palettes/` and are embedded into the binary at

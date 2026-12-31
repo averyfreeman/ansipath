@@ -207,3 +207,67 @@ func TestPaletteSelectionPersists(t *testing.T) {
 		t.Fatalf("active palette missing: %q", stdout.String())
 	}
 }
+
+func TestRenderHonorsNoColorAndAvoidsDoubleErrorPrefix(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("NO_COLOR", "1")
+	var stdout, stderr bytes.Buffer
+
+	code := app.Run([]string{"/usr/bin"}, strings.NewReader(""), &stdout, &stderr, testAssets())
+	if code != 0 {
+		t.Fatalf("NO_COLOR exit code = %d, stderr = %q", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), "R") || strings.Contains(stdout.String(), "G") || strings.Contains(stdout.String(), "RESET") {
+		t.Fatalf("NO_COLOR did not suppress palette sequences: %q", stdout.String())
+	}
+	if strings.TrimSpace(stdout.String()) != "/usr/bin" {
+		t.Fatalf("unexpected NO_COLOR output: %q", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = app.Run([]string{""}, strings.NewReader(""), &stdout, &stderr, testAssets())
+	if code != 1 {
+		t.Fatalf("empty PATH exit code = %d, want 1", code)
+	}
+	if strings.Contains(stderr.String(), "Error: Error:") {
+		t.Fatalf("doubled Error prefix: %q", stderr.String())
+	}
+}
+
+func TestRunRemoveDupesEnvNoCopySkipsClipboard(t *testing.T) {
+	home := t.TempDir()
+	live := filepath.Join(home, "live")
+	clipboardDir := filepath.Join(home, "clipboard")
+	capture := filepath.Join(home, "captured")
+	for _, directory := range []string{live, clipboardDir} {
+		if err := os.Mkdir(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pbcopy := filepath.Join(clipboardDir, "pbcopy")
+	if err := os.WriteFile(pbcopy, []byte("#!/bin/sh\n/bin/cat > \"$ANSIPATH_CLIPBOARD_CAPTURE\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", strings.Join([]string{live, live, clipboardDir}, ":"))
+	t.Setenv("ANSIPATH_CLIPBOARD_CAPTURE", capture)
+	var stdout, stderr bytes.Buffer
+
+	code := app.Run([]string{"remove-dupes", "--env", "--no-copy"}, strings.NewReader(""), &stdout, &stderr, testAssets())
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr.String())
+	}
+	if _, err := os.Stat(capture); !os.IsNotExist(err) {
+		t.Fatalf("clipboard should not have been invoked with --no-copy")
+	}
+	if strings.Contains(stdout.String(), "# ansipath: copied") || strings.Contains(stdout.String(), "# ansipath: clipboard") {
+		t.Fatalf("clipboard comment should not appear with --no-copy: %q", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = app.Run([]string{"remove-dupes", "--no-copy"}, strings.NewReader(""), &stdout, &stderr, testAssets())
+	if code != 1 || !strings.Contains(stderr.String(), "--no-copy requires --env") {
+		t.Fatalf("--no-copy without --env = (%d, %q)", code, stderr.String())
+	}
+}
