@@ -1,0 +1,207 @@
+.Dd December 31, 2026
+.Dt ANSIPATH 1
+.Os
+.Sh NAME
+.Nm ansipath
+.Nd colorized PATH diagnostics, palette manager, and shell-init cleaner
+.Sh SYNOPSIS
+.Nm
+.Op Ar PATH
+.Nm
+.Cm install
+.Op Fl -prefix Ar DIR
+.Nm
+.Cm palette
+.Cm list
+.Nm
+.Cm palette
+.Ar NAME
+.Nm
+.Cm remove-dupes
+.Op Fl -env Op Fl -no-copy
+.Nm
+.Op Fl h | Fl -help | Fl -version
+.Sh DESCRIPTION
+The
+.Nm
+utility renders a colon-separated
+.Ev PATH
+string one entry per line with ANSI colors keyed to directory depth,
+annotates missing or non-directory entries with
+.Ql [DEAD LINK] ,
+and prints summary warnings for duplicate and broken directories.
+.Pp
+When invoked with no arguments,
+.Nm
+reads
+.Ev PATH
+from the current environment.
+When given a single positional
+.Ar PATH
+argument, it sanitizes common
+.Xr which 1
+failure wrappers and renders that value instead.
+.Sh COMMANDS
+.Bl -tag -width Ds
+.It Cm install Op Fl -prefix Ar DIR
+Install the
+.Nm
+binary, deploy embedded POSIX shell helpers
+.Pa pathmunge.sh
+and
+.Pa whichfunc.sh ,
+install the
+.Nm
+manual page under
+.Pa <prefix>/share/man/man1/ansipath.1 ,
+and idempotently rewrite existing Bash or Zsh startup files so
+.Ev PATH
+assignments use
+.Ic pathmunge
+while preserving unresolved shell variables and leading tildes.
+Missing shell initialization files are never created.
+Under
+.Xr sudo 8 ,
+the binary defaults to
+.Pa /usr/bin/ansipath
+and the manual page installs under
+.Pa /usr/share/man/man1/ansipath.1 ,
+while helper files and rewritten startup files preserve
+.Ev SUDO_USER
+ownership.
+.It Cm palette Cm list
+List all embedded color palettes alphabetically, marking the active palette
+with
+.Ql * .
+.It Cm palette Ar NAME
+Persist
+.Ar NAME
+as the active palette in
+.Pa $XDG_STATE_HOME/ansipath/palette
+(defaulting to
+.Pa ~/.local/state/ansipath/palette ) .
+The default palette is
+.Ql catppuccin_mocha .
+.It Cm remove-dupes Op Fl -env Op Fl -no-copy
+Prune duplicate and dead or non-directory
+.Ev PATH
+entries from existing shell initialization files, printing original line numbers
+and prompting
+.Ql Undo? N/y
+(pressing
+.Ql y
+or
+.Ql Ctrl-C
+restores original files).
+.Pp
+With
+.Fl -env ,
+emit shell-safe audit comments,
+.Ic pathmunge remove
+calls, and a final cleaned
+.Ql export PATH=...
+line suitable for
+.Ql eval "$(ansipath remove-dupes --env)" ,
+copying the final export to the clipboard when a supported clipboard utility is
+available.
+Pass
+.Fl -no-copy
+with
+.Fl -env
+to skip clipboard updates.
+.El
+.Sh OPTIONS
+.Bl -tag -width Ds
+.It Fl h , Fl -help
+Print usage summary and exit 0.
+.It Fl -version
+Print the
+.Nm
+version string and exit 0.
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width Ev
+.It Ev PATH
+Colon-separated search path rendered when no positional
+.Ar PATH
+argument is supplied.
+.It Ev NO_COLOR
+When set to any non-empty value, disable ANSI color escape sequences while
+preserving line layout and diagnostics.
+.It Ev XDG_STATE_HOME
+Base directory for saved palette selection
+.Pq Pa ansipath/palette .
+.It Ev XDG_DATA_HOME
+Base directory for installed shell helpers
+.Pq Pa ansipath/shell_helpers .
+.It Ev ANSIPATH_BIN
+Path to the
+.Nm
+binary used by the sourced
+.Pa whichfunc.sh
+wrapper on lookup failures.
+.It Ev SUDO_USER
+Used by
+.Cm install
+and
+.Cm remove-dupes
+under root privileges to target the invoking user's home directory and
+ownership.
+.El
+.Sh FILES
+.Bl -tag -width Pa
+.It Pa ~/.local/bin/ansipath
+Default user-installed binary path.
+.It Pa ~/.local/share/man/man1/ansipath.1
+Default user-installed manual page path.
+.It Pa ~/.local/share/ansipath/shell_helpers/pathmunge.sh
+Sourced POSIX/Bash/Zsh helper providing
+.Ic pathmunge
+and
+.Ic report_pathmunge_status .
+.It Pa ~/.local/share/ansipath/shell_helpers/whichfunc.sh
+Sourced POSIX/Bash/Zsh
+.Xr which 1
+wrapper directing missing-command diagnostics to stderr.
+.It Pa ~/.local/state/ansipath/palette
+Plain-text file storing the active palette name.
+.El
+.Sh EXIT STATUS
+.Bl -tag -width Ds
+.It 0
+Command succeeded.
+.It 1
+Invalid option, empty path input, unknown palette, or filesystem error.
+.It 130
+Interactive
+.Cm remove-dupes
+undo prompt interrupted with
+.Ql Ctrl-C
+after restoring original files.
+.El
+.Sh EXAMPLES
+Render the current
+.Ev PATH :
+.Bd -literal -offset indent
+ansipath
+.Ed
+.Pp
+Render without ANSI color escape sequences:
+.Bd -literal -offset indent
+NO_COLOR=1 ansipath
+.Ed
+.Pp
+Clean the running shell's
+.Ev PATH
+without overwriting the clipboard:
+.Bd -literal -offset indent
+eval "$(ansipath remove-dupes --env --no-copy)"
+.Ed
+.Sh SEE ALSO
+.Xr bash 1 ,
+.Xr sh 1 ,
+.Xr which 1 ,
+.Xr zsh 1 ,
+.Xr sudo 8
+.Sh AUTHORS
+.An Avery Freeman
