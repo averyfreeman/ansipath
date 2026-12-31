@@ -41,6 +41,7 @@ type Target struct {
 	Shell      string
 	Prefix     string
 	BinaryPath string
+	ManPath    string
 	DataDir    string
 	Profiles   []string
 	Owner      *Owner
@@ -105,6 +106,7 @@ func ResolveTarget(options ResolveOptions) (Target, error) {
 	}
 	target.Prefix = filepath.Clean(target.Prefix)
 	target.BinaryPath = filepath.Join(target.Prefix, "bin", "ansipath")
+	target.ManPath = filepath.Join(target.Prefix, "share", "man", "man1", "ansipath.1")
 
 	dataHome := ""
 	if options.EffectiveUID == 0 && environment["SUDO_USER"] != "" {
@@ -130,8 +132,8 @@ func EnvForTarget(environment map[string]string, target Target) map[string]strin
 	return cloned
 }
 
-// Install copies the ansipath binary, installs embedded POSIX shell helpers,
-// and rewrites existing supported shell init files for target.
+// Install copies the ansipath binary, installs the embedded manual page and
+// POSIX shell helpers, and rewrites existing supported shell init files for target.
 func Install(source string, target Target, assets fs.FS, environment map[string]string) (Result, error) {
 	if _, err := os.Stat(source); err != nil {
 		return Result{}, fmt.Errorf("read executable: %w", err)
@@ -148,6 +150,21 @@ func Install(source string, target Target, assets fs.FS, environment map[string]
 		}
 		if changed {
 			result.Changed = append(result.Changed, target.BinaryPath)
+		}
+	}
+
+	if target.ManPath != "" {
+		manData, err := fs.ReadFile(assets, "man/man1/ansipath.1")
+		if err == nil {
+			changed, writeErr := writeAtomic(target.ManPath, manData, 0o644, nil)
+			if writeErr != nil {
+				return Result{}, fmt.Errorf("install manual page: %w", writeErr)
+			}
+			if changed {
+				result.Changed = append(result.Changed, target.ManPath)
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return Result{}, fmt.Errorf("read manual page: %w", err)
 		}
 	}
 

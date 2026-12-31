@@ -24,8 +24,10 @@ go build -trimpath -o ansipath .
 ```
 
 `ansipath install` installs the executable at `$HOME/.local/bin/ansipath`,
-copies helper scripts to `$HOME/.local/share/ansipath/shell_helpers`, and
-updates existing shell init files. It does not create missing init files.
+installs the `ansipath(1)` manual page at
+`$HOME/.local/share/man/man1/ansipath.1`, copies helper scripts to
+`$HOME/.local/share/ansipath/shell_helpers`, and updates existing shell init
+files. It does not create missing init files.
 
 For a system installation, use:
 
@@ -33,9 +35,10 @@ For a system installation, use:
 sudo ./ansipath install
 ```
 
-With `sudo`, the executable is installed under `/usr/bin` and the shell files
-belonging to `SUDO_USER` are updated. Source the changed profile or open a new
-shell after installation.
+With `sudo`, the executable is installed under `/usr/bin`, the manual page is
+installed under `/usr/share/man/man1/ansipath.1`, and the shell files belonging
+to `SUDO_USER` are updated. Source the changed profile or open a new shell
+after installation.
 
 ## Usage
 
@@ -82,6 +85,7 @@ go vet ./...
 go test -v -race ./...
 sh shell_helpers/pathmunge_test.sh
 sh shell_helpers/whichfunc_test.sh
+mandoc -Tlint -Wwarning man/man1/ansipath.1
 CGO_ENABLED=0 go build -trimpath -o ansipath .
 ```
 

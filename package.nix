@@ -5,7 +5,7 @@
 
 buildGoModule rec {
   pname = "ansipath";
-  version = "0.2.1";
+  version = "0.3.0";
 
   src = ./.;
 
@@ -14,6 +14,10 @@ buildGoModule rec {
     "-s"
     "-w"
   ];
+
+  postInstall = ''
+    install -Dm644 man/man1/ansipath.1 "$out/share/man/man1/ansipath.1"
+  '';
 
   meta = {
     description = "A colorized diagnostic view of shell PATH entries";

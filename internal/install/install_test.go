@@ -35,6 +35,9 @@ func TestResolveTargetUsesSudoUserHomeAndSystemPrefix(t *testing.T) {
 	if target.BinaryPath != "/usr/bin/ansipath" {
 		t.Fatalf("BinaryPath = %q", target.BinaryPath)
 	}
+	if target.ManPath != "/usr/share/man/man1/ansipath.1" {
+		t.Fatalf("ManPath = %q", target.ManPath)
+	}
 	if target.DataDir != filepath.Join(home, ".local/share/ansipath/shell_helpers") {
 		t.Fatalf("DataDir = %q", target.DataDir)
 	}
@@ -55,19 +58,24 @@ func TestInstallWritesExecutableAssetsAndProfile(t *testing.T) {
 	}
 	target := install.Target{
 		BinaryPath: filepath.Join(root, "bin", "ansipath"),
+		ManPath:    filepath.Join(root, "share", "man", "man1", "ansipath.1"),
 		DataDir:    filepath.Join(root, "share", "ansipath"),
 		Profiles:   []string{profile},
 	}
 	assets := fstest.MapFS{
 		"shell_helpers/pathmunge.sh": {Data: []byte("pathmunge() { :; }\n")},
 		"shell_helpers/whichfunc.sh": {Data: []byte("which() { :; }\n")},
+		"man/man1/ansipath.1":        {Data: []byte(".Dd December 31, 2026\n.Dt ANSIPATH 1\n.Os\n")},
 	}
 	result, err := install.Install(source, target, assets, map[string]string{"PATH": "/usr/bin"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Changed) != 4 {
+	if len(result.Changed) != 5 {
 		t.Fatalf("Changed = %v", result.Changed)
+	}
+	if data, err := os.ReadFile(target.ManPath); err != nil || !strings.Contains(string(data), ".Dt ANSIPATH 1") {
+		t.Fatalf("installed manpage = %q, err = %v", data, err)
 	}
 	if data, err := os.ReadFile(target.BinaryPath); err != nil || string(data) != "binary" {
 		t.Fatalf("installed binary = %q, err = %v", data, err)

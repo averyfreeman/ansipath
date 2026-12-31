@@ -9,9 +9,9 @@ import (
 	"github.com/averyfreeman/ansipath/internal/app"
 )
 
-// embeddedAssets keeps palettes and shell adapters in the single executable.
+// embeddedAssets keeps palettes, shell adapters, and manual pages in the single executable.
 //
-//go:embed palettes/*.json shell_helpers/*.sh
+//go:embed palettes/*.json shell_helpers/*.sh man/man1/*.1
 var embeddedAssets embed.FS
 
 func main() {

@@ -24,6 +24,7 @@ func testAssets() fstest.MapFS {
 		"palettes/dracula.json":          {Data: []byte(testPalette)},
 		"shell_helpers/pathmunge.sh":     {Data: []byte("pathmunge() { :; }\n")},
 		"shell_helpers/whichfunc.sh":     {Data: []byte("which() { :; }\n")},
+		"man/man1/ansipath.1":            {Data: []byte(".Dd December 31, 2026\n.Dt ANSIPATH 1\n.Os\n")},
 	}
 }
 
@@ -45,6 +46,9 @@ func TestRunInstallCopiesBinaryAssetsAndUpdatesExistingProfile(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(prefix, "bin", "ansipath")); err != nil {
 		t.Fatalf("installed binary missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(prefix, "share", "man", "man1", "ansipath.1")); err != nil {
+		t.Fatalf("installed manpage missing: %v", err)
 	}
 	profileData, err := os.ReadFile(profile)
 	if err != nil {

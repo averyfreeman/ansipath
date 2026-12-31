@@ -37,5 +37,12 @@ jobs:
           sh shell_helpers/pathmunge_test.sh
           sh shell_helpers/whichfunc_test.sh
 
+      - name: Lint Unix manual page
+        run: |
+          if command -v groff >/dev/null 2>&1; then
+            warnings="$(groff -ww -z -mdoc -Tutf8 man/man1/ansipath.1 2>&1)"
+            test -z "$warnings" || { printf '%s\n' "$warnings" >&2; exit 1; }
+          fi
+
       - name: Build single binary
         run: CGO_ENABLED=0 go build -trimpath -o ansipath .
