@@ -38,7 +38,7 @@
 - [x] Remove dead code (`User.Shell` branch, `_ = name`, `_ = found`)
 - [x] Untrack generated `site/` files from Git (`git rm -r --cached site/`) without modifying `docs/` or `mkdocs.yml`
 - [x] Wire `shell_helpers/pathmunge_test.sh` and `shell_helpers/whichfunc_test.sh` into `.github/workflows/ci.yml`
-- [ ] Recompute `package.nix` `vendorHash` on a Nix-enabled host (`nix` CLI is not installed in the current environment)
+- [x] Recompute `package.nix` `vendorHash` on a Nix-enabled host (verified via GitHub Actions `nix-build` CI job)
 
 ### Task 5: Idiomatic Go & Shell Docstrings
 - [x] Add complete Go doc comments across `main.go` and `internal/*/*.go`

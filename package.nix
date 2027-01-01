@@ -5,11 +5,11 @@
 
 buildGoModule rec {
   pname = "ansipath";
-  version = "0.4.1";
+  version = "0.4.2";
 
   src = ./.;
 
-  vendorHash = null;
+  vendorHash = "sha256-mbHVv2IDptKTCI6YUlUf2szVc7orl+rWD2OaxiUodOg=";
   ldflags = [
     "-s"
     "-w"

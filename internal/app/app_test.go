@@ -133,7 +133,8 @@ func TestRunRemoveDupesEnvEmitsSourceableCleanupAndCopiesExport(t *testing.T) {
 		}
 	}
 	pbcopy := filepath.Join(clipboardDir, "pbcopy")
-	if err := os.WriteFile(pbcopy, []byte("#!/bin/sh\n/bin/cat > \"$ANSIPATH_CLIPBOARD_CAPTURE\"\n"), 0o755); err != nil {
+	script := "#!/bin/sh\n: > \"$ANSIPATH_CLIPBOARD_CAPTURE\"\nwhile IFS= read -r line || [ -n \"$line\" ]; do\n  printf '%s\\n' \"$line\" >> \"$ANSIPATH_CLIPBOARD_CAPTURE\"\ndone\n"
+	if err := os.WriteFile(pbcopy, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", strings.Join([]string{live, live, dead, dead, clipboardDir}, ":"))
@@ -214,19 +215,24 @@ func TestPaletteSelectionPersists(t *testing.T) {
 }
 
 func TestRenderHonorsNoColorAndAvoidsDoubleErrorPrefix(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	liveDir := filepath.Join(home, "bin")
+	if err := os.Mkdir(liveDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
 	t.Setenv("NO_COLOR", "1")
 	var stdout, stderr bytes.Buffer
 
-	code := app.Run([]string{"/usr/bin"}, strings.NewReader(""), &stdout, &stderr, testAssets())
+	code := app.Run([]string{liveDir}, strings.NewReader(""), &stdout, &stderr, testAssets())
 	if code != 0 {
 		t.Fatalf("NO_COLOR exit code = %d, stderr = %q", code, stderr.String())
 	}
-	if strings.Contains(stdout.String(), "R") || strings.Contains(stdout.String(), "G") || strings.Contains(stdout.String(), "RESET") {
+	if strings.Contains(stdout.String(), "RESET") {
 		t.Fatalf("NO_COLOR did not suppress palette sequences: %q", stdout.String())
 	}
-	if strings.TrimSpace(stdout.String()) != "/usr/bin" {
-		t.Fatalf("unexpected NO_COLOR output: %q", stdout.String())
+	if strings.TrimSpace(stdout.String()) != liveDir {
+		t.Fatalf("unexpected NO_COLOR output: %q, want %q", stdout.String(), liveDir)
 	}
 
 	stdout.Reset()
@@ -251,7 +257,8 @@ func TestRunRemoveDupesEnvNoCopySkipsClipboard(t *testing.T) {
 		}
 	}
 	pbcopy := filepath.Join(clipboardDir, "pbcopy")
-	if err := os.WriteFile(pbcopy, []byte("#!/bin/sh\n/bin/cat > \"$ANSIPATH_CLIPBOARD_CAPTURE\"\n"), 0o755); err != nil {
+	script := "#!/bin/sh\n: > \"$ANSIPATH_CLIPBOARD_CAPTURE\"\nwhile IFS= read -r line || [ -n \"$line\" ]; do\n  printf '%s\\n' \"$line\" >> \"$ANSIPATH_CLIPBOARD_CAPTURE\"\ndone\n"
+	if err := os.WriteFile(pbcopy, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", strings.Join([]string{live, live, clipboardDir}, ":"))

@@ -52,3 +52,25 @@ jobs:
           CGO_ENABLED=0 go build -trimpath -tags noscripts -o ansipath-noscripts .
           CGO_ENABLED=0 go build -trimpath -tags "monochrome,noscripts" -o ansipath-min .
           rm -f ansipath-mono ansipath-noscripts ansipath-min
+
+  nix-build:
+    name: Verify Nix Package and Flake
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code Repository
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Build ansipath Nix package
+        run: nix build .#ansipath --print-build-logs
+
+      - name: Smoke test Nix output binary and man page
+        run: |
+          ./result/bin/ansipath --version
+          test -f ./result/share/man/man1/ansipath.1 || test -f ./result/share/man/man1/ansipath.1.gz
+
+      - name: Evaluate Nix flake outputs
+        run: nix flake check --no-build

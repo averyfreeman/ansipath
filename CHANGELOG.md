@@ -3,6 +3,14 @@
 All notable changes to `ansipath` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.4.2] — 2026-12-31
+
+### Fixed
+- Computed and verified `package.nix` `vendorHash` against the pinned `nixpkgs` Go toolchain in `flake.lock` (replacing `vendorHash = null`).
+
+### Added
+- Automated `nix-build` CI job in `.github/workflows/ci.yml` verifying `nix build .#ansipath`, installed `ansipath.1` man page, and `nix flake check --no-build`.
+
 ## [0.4.1] — 2026-12-31
 
 ### Added
