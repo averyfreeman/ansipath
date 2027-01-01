@@ -4,7 +4,7 @@ Project-wide conventions for coding agents working in this repository.
 
 ## Core Architecture & Vocabulary
 - Canonical user overview and CLI reference live in [README.md](README.md).
-- Formal feature specifications live in `specs/`; Spec Kit constitution and tailored templates live in `.specify/`.
+- Formal feature specifications live in `specs/`; Spec Kit constitution and tailored templates live in `.specify/`; Architecture Decision Records live in `docs/adr/`.
 - Go application code lives in `main.go` and `internal/{app,install,palette,pathview,shellinit,xdg}/`.
 - Embedded assets live in `palettes/*.json`, `shell_helpers/*.sh`, and `man/man1/*.1` (embedded via `//go:embed` in `main.go`).
 - Nix flake packaging and system/Home Manager modules live in `flake.nix`, `package.nix`, and `nix/modules/`.
@@ -18,7 +18,7 @@ Project-wide conventions for coding agents working in this repository.
 - Invoke Spec Kit via the pinned `spec-bbq` CLI (`uv run --locked --project ~/.agents/plugins/spec-bbq specify ...`) rather than adding Python/uv tooling to this repository.
 - Before claiming any task complete, run and confirm zero errors:
   ```bash
-  test -z "$(gofmt -l .)" && go vet ./... && go test -v -race ./... && sh shell_helpers/pathmunge_test.sh && sh shell_helpers/whichfunc_test.sh && mandoc -Tlint -Wwarning man/man1/ansipath.1 && CGO_ENABLED=0 go build -trimpath -o ansipath .
+  test -z "$(gofmt -l .)" && go vet ./... && go test -v -race ./... && sh shell_helpers/varmunge_test.sh && sh shell_helpers/pathmunge_test.sh && sh shell_helpers/whichfunc_test.sh && mandoc -Tlint -Wwarning man/man1/ansipath.1 && CGO_ENABLED=0 go build -trimpath -o ansipath .
   ```
 
 ## Mandatory Task, Worktree, Merge & Semver Release Workflow

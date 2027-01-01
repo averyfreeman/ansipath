@@ -24,6 +24,11 @@ pathmunge() {
         return 1
     fi
 
+    if command -v varmunge >/dev/null 2>&1; then
+        varmunge PATH "$1" "$2"
+        return "$?"
+    fi
+
     ansipath_action=$1
     ansipath_target=$2
     case "$ansipath_action" in

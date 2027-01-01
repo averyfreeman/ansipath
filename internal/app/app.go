@@ -30,6 +30,11 @@ type originalFile struct {
 }
 
 // Run dispatches one ansipath CLI invocation and returns its process exit code.
+//
+// Breaking change in v0.4.0 (from v0.3.0): bare `ansipath remove-dupes` now
+// cleans the live shell $PATH (applied directly when the ansipath() shell shim
+// is sourced, or emitting sourceable commands otherwise). Shell-init file
+// cleanup moved to `ansipath remove-dupes --files` (and `--all` runs both).
 func Run(args []string, in io.Reader, out, errOut io.Writer, assets fs.FS) int {
 	if len(args) == 0 {
 		return render(args, out, errOut, assets)
@@ -48,6 +53,12 @@ func Run(args []string, in io.Reader, out, errOut io.Writer, assets fs.FS) int {
 		return runPalette(args[1:], out, errOut, assets)
 	case "remove-dupes":
 		return runRemoveDupes(args[1:], in, out, errOut)
+	case "prepend", "append", "remove":
+		return runPathMungeSubcommand(args[0], args[1:], out, errOut)
+	case "varmunge":
+		return runVarMungeSubcommand(args[1:], out, errOut)
+	case "man-locate":
+		return runManLocate(args[1:], out, errOut)
 	default:
 		if strings.HasPrefix(args[0], "-") {
 			return fail(errOut, "unknown option %q", args[0])
@@ -56,30 +67,61 @@ func Run(args []string, in io.Reader, out, errOut io.Writer, assets fs.FS) int {
 	}
 }
 
+// runRemoveDupes executes live-environment and/or shell-init PATH cleanup.
+//
+// Breaking change in v0.4.0 (from v0.3.0): bare `remove-dupes` defaults to
+// live environment cleanup (`--env` is kept as an explicit alias); shell-init
+// file editing now requires `--files` (or `--all` for both files and live env).
 func runRemoveDupes(args []string, in io.Reader, out, errOut io.Writer) int {
-	environmentMode := false
+	filesMode := false
+	envMode := false
+	allMode := false
 	noCopy := false
+	shimMode := false
 	for _, arg := range args {
 		switch arg {
+		case "--files":
+			filesMode = true
 		case "--env":
-			environmentMode = true
+			envMode = true
+		case "--all":
+			allMode = true
 		case "--no-copy":
 			noCopy = true
+		case "--_shim":
+			shimMode = true
 		case "--help", "-h":
-			_, _ = io.WriteString(out, "Usage: ansipath remove-dupes [--env [--no-copy]]\n")
+			_, _ = io.WriteString(out, "Usage: ansipath remove-dupes [--env | --files | --all] [--no-copy]\n")
 			return 0
 		default:
 			return fail(errOut, "unknown remove-dupes option %q", arg)
 		}
 	}
 
-	if noCopy && !environmentMode {
-		return fail(errOut, "--no-copy requires --env")
+	if allMode {
+		filesMode = true
+		envMode = true
+	}
+	if !filesMode && !envMode {
+		// v0.4.0 breaking default: clean the live shell PATH unless --files is requested.
+		envMode = true
+	}
+	if noCopy && filesMode && !envMode {
+		return fail(errOut, "--no-copy cannot be used with --files alone")
 	}
 
-	if environmentMode {
-		return runEnvironmentCleanup(out, noCopy)
+	if filesMode {
+		if code := runFileCleanup(in, out, errOut); code != 0 {
+			return code
+		}
 	}
+	if envMode {
+		return runEnvironmentCleanup(out, errOut, noCopy, shimMode)
+	}
+	return 0
+}
+
+func runFileCleanup(in io.Reader, out, errOut io.Writer) int {
 
 	environment := shellinit.EnvironmentMap(os.Environ())
 	target, err := install.ResolveTarget(install.ResolveOptions{
@@ -353,17 +395,21 @@ const helpText = `ansipath - colorized PATH diagnostics
 
 Usage:
   ansipath [PATH]
+  ansipath prepend DIR
+  ansipath append DIR
+  ansipath remove DIR
+  ansipath varmunge VAR <prepend|append|remove> DIR
+  ansipath remove-dupes [--env | --files | --all] [--no-copy]
+  ansipath palette [list | switch | NAME]
   ansipath install [--prefix DIR]
-  ansipath palette list
-  ansipath palette NAME
-  ansipath remove-dupes [--env [--no-copy]]
+  ansipath man-locate [--verbose]
 
 With no command, ansipath renders the current PATH. A positional PATH
 argument renders that value instead. Set NO_COLOR to a non-empty value to
 disable ANSI color escape sequences.
 
-remove-dupes edits existing shell-init files, prints an audit trail, and asks
-Undo? N/y. With --env it prints sourceable cleanup commands and a final
-cleaned export; use eval "$(ansipath remove-dupes --env)" to apply it to the
-current shell (pass --no-copy to skip clipboard updates).
+When the managed shell helper block is sourced, prepend/append/remove,
+varmunge, and remove-dupes mutate the active shell directly without manual eval.
+Use remove-dupes --files to prune shell-init files (with Undo? N/y), or --all
+for both files and the live shell.
 `

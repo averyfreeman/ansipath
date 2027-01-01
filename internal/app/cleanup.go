@@ -24,9 +24,36 @@ var clipboardCommands = []clipboardCommand{
 
 var clipboardCopy = copyToClipboard
 
-func runEnvironmentCleanup(out io.Writer, noCopy bool) int {
+// runEnvironmentCleanup deduplicates and prunes dead/non-directory entries from
+// the current process PATH. When shimMode is true (invoked by the ansipath()
+// shell wrapper), human-readable audit lines go to errOut and only the clean
+// shell export command is emitted to out for evaluation.
+func runEnvironmentCleanup(out, errOut io.Writer, noCopy, shimMode bool) int {
 	cleaned, changes := shellinit.CleanPathValue(os.Getenv("PATH"), nil)
 	exportLine := "export PATH=" + shellinit.ShellQuote(cleaned)
+
+	if shimMode {
+		if len(changes) == 0 {
+			_, _ = io.WriteString(errOut, "No duplicate or dead PATH entries found.\n")
+		} else {
+			for _, change := range changes {
+				_, _ = fmt.Fprintf(errOut, "changed: env PATH removed %s %s\n", change.Reason, change.Path)
+			}
+		}
+		if !noCopy {
+			copied, copyErr := clipboardCopy(exportLine)
+			switch {
+			case copyErr != nil:
+				_, _ = io.WriteString(errOut, "ansipath: clipboard copy failed; copy the export manually if needed.\n")
+			case copied:
+				_, _ = io.WriteString(errOut, "ansipath: copied the cleaned PATH export to the clipboard.\n")
+			}
+		}
+		if len(changes) > 0 {
+			_, _ = fmt.Fprintln(out, exportLine)
+		}
+		return 0
+	}
 
 	if len(changes) == 0 {
 		_, _ = io.WriteString(out, "# ansipath: no duplicate or dead PATH entries found.\n")

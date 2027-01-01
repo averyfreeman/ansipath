@@ -171,9 +171,12 @@ func Install(source string, target Target, assets fs.FS, environment map[string]
 	if err := ensureDirectory(target.DataDir, target.Owner); err != nil {
 		return Result{}, fmt.Errorf("prepare helper directory: %w", err)
 	}
-	for _, name := range []string{"pathmunge.sh", "whichfunc.sh"} {
+	for _, name := range []string{"varmunge.sh", "pathmunge.sh", "whichfunc.sh"} {
 		data, err := fs.ReadFile(assets, "shell_helpers/"+name)
 		if err != nil {
+			if name == "varmunge.sh" && errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
 			return Result{}, fmt.Errorf("read helper %q: %w", name, err)
 		}
 		filename := filepath.Join(target.DataDir, name)

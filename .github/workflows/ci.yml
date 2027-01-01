@@ -34,6 +34,7 @@ jobs:
 
       - name: Execute shell helper tests
         run: |
+          sh shell_helpers/varmunge_test.sh
           sh shell_helpers/pathmunge_test.sh
           sh shell_helpers/whichfunc_test.sh
 

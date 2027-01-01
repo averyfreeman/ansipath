@@ -22,6 +22,7 @@ func testAssets() fstest.MapFS {
 	return fstest.MapFS{
 		"palettes/catppuccin_mocha.json": {Data: []byte(testPalette)},
 		"palettes/dracula.json":          {Data: []byte(testPalette)},
+		"shell_helpers/varmunge.sh":      {Data: []byte("varmunge() { :; }\n")},
 		"shell_helpers/pathmunge.sh":     {Data: []byte("pathmunge() { :; }\n")},
 		"shell_helpers/whichfunc.sh":     {Data: []byte("which() { :; }\n")},
 		"man/man1/ansipath.1":            {Data: []byte(".Dd December 31, 2026\n.Dt ANSIPATH 1\n.Os\n")},
@@ -75,7 +76,7 @@ func TestRunRemoveDupesAppliesAndKeepsChangesOnN(t *testing.T) {
 	t.Setenv("PATH", live)
 	var stdout, stderr bytes.Buffer
 
-	code := app.Run([]string{"remove-dupes"}, strings.NewReader("N\n"), &stdout, &stderr, testAssets())
+	code := app.Run([]string{"remove-dupes", "--files"}, strings.NewReader("N\n"), &stdout, &stderr, testAssets())
 	if code != 0 {
 		t.Fatalf("Run exit code = %d, stderr = %q", code, stderr.String())
 	}
@@ -107,7 +108,7 @@ func TestRunRemoveDupesRestoresChangesOnY(t *testing.T) {
 	t.Setenv("PATH", live)
 	var stdout, stderr bytes.Buffer
 
-	code := app.Run([]string{"remove-dupes"}, strings.NewReader("y\n"), &stdout, &stderr, testAssets())
+	code := app.Run([]string{"remove-dupes", "--files"}, strings.NewReader("y\n"), &stdout, &stderr, testAssets())
 	if code != 0 {
 		t.Fatalf("Run exit code = %d, stderr = %q", code, stderr.String())
 	}
@@ -188,7 +189,7 @@ func TestRunHelpDocumentsCommands(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("Run exit code = %d, stderr = %q", code, stderr.String())
 	}
-	for _, want := range []string{"ansipath install", "ansipath palette list", "ansipath remove-dupes"} {
+	for _, want := range []string{"ansipath install", "ansipath palette", "ansipath remove-dupes", "ansipath prepend", "ansipath varmunge", "ansipath man-locate"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("help missing %q: %s", want, stdout.String())
 		}
@@ -270,8 +271,94 @@ func TestRunRemoveDupesEnvNoCopySkipsClipboard(t *testing.T) {
 
 	stdout.Reset()
 	stderr.Reset()
-	code = app.Run([]string{"remove-dupes", "--no-copy"}, strings.NewReader(""), &stdout, &stderr, testAssets())
-	if code != 1 || !strings.Contains(stderr.String(), "--no-copy requires --env") {
-		t.Fatalf("--no-copy without --env = (%d, %q)", code, stderr.String())
+	code = app.Run([]string{"remove-dupes", "--files", "--no-copy"}, strings.NewReader(""), &stdout, &stderr, testAssets())
+	if code != 1 || !strings.Contains(stderr.String(), "--no-copy cannot be used with --files alone") {
+		t.Fatalf("--no-copy with --files = (%d, %q)", code, stderr.String())
+	}
+}
+
+func TestRunRemoveDupesDefaultsToLiveEnvironmentInV040(t *testing.T) {
+	home := t.TempDir()
+	live := filepath.Join(home, "live")
+	if err := os.Mkdir(live, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dead := filepath.Join(home, "missing")
+	t.Setenv("PATH", live+":"+live+":"+dead)
+	var stdout, stderr bytes.Buffer
+
+	code := app.Run([]string{"remove-dupes", "--no-copy"}, strings.NewReader(""), &stdout, &stderr, testAssets())
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "export PATH='"+live+"'") {
+		t.Fatalf("bare remove-dupes did not emit live PATH cleanup: %q", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = app.Run([]string{"remove-dupes", "--no-copy", "--_shim"}, strings.NewReader(""), &stdout, &stderr, testAssets())
+	if code != 0 {
+		t.Fatalf("shim exit code = %d, stderr = %q", code, stderr.String())
+	}
+	if strings.TrimSpace(stdout.String()) != "export PATH='"+live+"'" {
+		t.Fatalf("shim stdout = %q, want only export line", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "changed: env PATH removed duplicate") {
+		t.Fatalf("shim stderr missing audit summary: %q", stderr.String())
+	}
+}
+
+func TestRunPrependAppendRemoveAndVarMunge(t *testing.T) {
+	dir1 := t.TempDir()
+	dir2 := t.TempDir()
+	t.Setenv("PATH", dir1)
+	var stdout, stderr bytes.Buffer
+
+	if code := app.Run([]string{"prepend", dir2}, strings.NewReader(""), &stdout, &stderr, testAssets()); code != 0 {
+		t.Fatalf("prepend code = %d, stderr = %q", code, stderr.String())
+	}
+	if strings.TrimSpace(stdout.String()) != "export PATH='"+dir2+":"+dir1+"'" {
+		t.Fatalf("prepend stdout = %q", stdout.String())
+	}
+
+	stdout.Reset()
+	if code := app.Run([]string{"append", dir1}, strings.NewReader(""), &stdout, &stderr, testAssets()); code != 3 {
+		t.Fatalf("duplicate append code = %d, want 3", code)
+	}
+
+	stdout.Reset()
+	t.Setenv("MANPATH", dir1+":"+dir2)
+	if code := app.Run([]string{"varmunge", "MANPATH", "remove", dir1}, strings.NewReader(""), &stdout, &stderr, testAssets()); code != 4 {
+		t.Fatalf("varmunge remove code = %d, want 4", code)
+	}
+	if strings.TrimSpace(stdout.String()) != "export MANPATH='"+dir2+"'" {
+		t.Fatalf("varmunge remove stdout = %q", stdout.String())
+	}
+
+	if code := app.Run([]string{"varmunge", "BAD;VAR", "append", dir1}, strings.NewReader(""), &stdout, &stderr, testAssets()); code != 1 {
+		t.Fatalf("invalid identifier code = %d, want 1", code)
+	}
+}
+
+func TestRunManLocateFindsInstalledManPage(t *testing.T) {
+	dataHome := t.TempDir()
+	manFile := filepath.Join(dataHome, "man", "man1", "ansipath.1")
+	if err := os.MkdirAll(filepath.Dir(manFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manFile, []byte(".Dd December 31, 2026\n.Dt ANSIPATH 1\n.Os\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("HOME", t.TempDir())
+	var stdout, stderr bytes.Buffer
+
+	code := app.Run([]string{"man-locate"}, strings.NewReader(""), &stdout, &stderr, testAssets())
+	if code != 0 {
+		t.Fatalf("man-locate code = %d, stderr = %q", code, stderr.String())
+	}
+	if strings.TrimSpace(stdout.String()) != manFile {
+		t.Fatalf("man-locate = %q, want %q", strings.TrimSpace(stdout.String()), manFile)
 	}
 }
