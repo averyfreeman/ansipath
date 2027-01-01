@@ -1,0 +1,47 @@
+---
+title: ansipath
+description: Colorized $PATH diagnostics, live interactive palette switcher, POSIX varmunge/pathmunge helpers, and shell-init auditor & migrator.
+template: splash
+hero:
+  tagline: Make $PATH legible, switch palettes live on your real environment, audit system-vs-user duplicates, and keep Bash & Zsh startup files clean from one portable Go binary.
+  actions:
+    - text: Command Reference & Live Demos
+      link: ./commands/
+      icon: right-arrow
+    - text: Installation & Build Variants
+      link: ./guides/installation/
+      icon: open-book
+      variant: secondary
+    - text: View on GitHub
+      link: https://github.com/averyfreeman/ansipath
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## Why `ansipath`?
+
+<CardGrid stagger>
+  <Card title="Depth-Colored Diagnostics" icon="laptop">
+    Prints every `$PATH` entry on its own line with depth-keyed ANSI colors (`NO_COLOR` compliant), calling out duplicate entries and missing or non-directory paths immediately.
+  </Card>
+  <Card title="Live Runtime Palette Switcher" icon="star">
+    Ships 22 embedded MIT palettes plus `$XDG_CONFIG_HOME/ansipath/palettes/*.json` custom themes. Arrow through themes with `ansipath palette` and watch your live `$PATH` re-render on screen.
+  </Card>
+  <Card title="Zero-eval Shell Wrapper Shim" icon="terminal">
+    Sourced POSIX `varmunge.sh`, `pathmunge.sh`, and `whichfunc.sh` pair with a thin `ansipath()` shim so `ansipath prepend`, `ansipath varmunge`, and `ansipath remove-dupes` mutate your active shell directly.
+  </Card>
+  <Card title="Audit & Safe Consolidation" icon="approve-check-circle">
+    `ansipath audit` traces `/etc/paths` and user rc origins to catch system-vs-user duplicates; `ansipath migrate --all` groups unconditional top-level entries while keeping conditional guards intact.
+  </Card>
+</CardGrid>
+
+## Quick Start
+
+```sh
+git clone https://github.com/averyfreeman/ansipath.git
+cd ansipath
+make build && make install
+ansipath
+```

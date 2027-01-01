@@ -3,6 +3,16 @@
 All notable changes to `ansipath` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] — 2026-12-31
+
+### Added
+- Astro Starlight documentation site under `site/` with merged terminal-app Command Reference pairing compact, dynamically-resizable `asciinema` `.cast` demos (left) directly beside written command, sub-argument, and flag definitions (right).
+- Five deterministic fixture-backed terminal demos and PNG posters under `site/public/demos/`.
+- Core component blueprint at `docs/blueprints/README.md`.
+
+### Changed
+- Replaced legacy MkDocs site scaffolding (`mkdocs.yml`, `docs/index.md`, `docs/installation.md`, `docs/javascripts/`, `docs/stylesheets/`, `docs/screenshots/`) and migrated `.github/workflows/docs.yml` to Astro Starlight GitHub Pages deployment.
+
 ## [0.4.0] — 2026-12-31
 
 ### Breaking Changes

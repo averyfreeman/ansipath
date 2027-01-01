@@ -1,0 +1,106 @@
+---
+title: Command Reference & Live Demos
+description: Unified CLI reference pairing interactive terminal demonstrations on the left with command syntax, sub-arguments, flags, and exit codes on the right.
+tableOfContents:
+  maxHeadingLevel: 3
+---
+
+import CommandDemo from '../../../components/CommandDemo.astro';
+
+Every interactive command below pairs a live, dynamically-resizable `asciinema` recording on the **left** directly beside its written definition, sub-arguments, and exit status on the **right** (stacking cleanly on narrow screens).
+
+<CommandDemo
+  id="render"
+  castUrl="/demos/render.cast"
+  posterUrl="/demos/render.png"
+  alt="ansipath rendering depth-colored PATH with duplicate and broken-path alerts"
+>
+
+### `ansipath [PATH]`
+
+Render `$PATH` (or an explicit colon-separated positional `PATH` argument) one entry per line with ANSI colors keyed to directory depth.
+
+- **Positional `PATH`** *(optional)* — Render an arbitrary path string (automatically sanitizing `which: no foo in (...)` wrappers).
+- **`NO_COLOR=1`** — Suppresses ANSI escape sequences while preserving line-by-line output and duplicate/broken-path diagnostics.
+- **Diagnostics** — Flags missing or non-directory entries inline with `[DEAD LINK]`, lists duplicate counts, and summarizes broken directories.
+- **Exit status:** `0` on success, `1` on empty input or unknown flags.
+
+</CommandDemo>
+
+<CommandDemo
+  id="palette"
+  castUrl="/demos/palette.cast"
+  posterUrl="/demos/palette.png"
+  alt="Switching ansipath palettes at runtime with dracula and nord"
+>
+
+### `ansipath palette [list | switch | NAME]`
+
+Browse and switch between 22 embedded MIT palettes plus any custom JSON files in `$XDG_CONFIG_HOME/ansipath/palettes/*.json` at runtime.
+
+- **`ansipath palette` / `switch` / `pick`** — Opens the interactive alt-screen live switcher on a TTY (`↑`/`↓` or `j`/`k` preview live `$PATH`, `g`/`G` first/last, `Enter` save, `q`/`Esc` cancel).
+- **`list`** — Print all available palettes alphabetically with `*` marking the active selection.
+- **`NAME`** — Persist `NAME` atomically to `$XDG_STATE_HOME/ansipath/palette` (default: `catppuccin_mocha`).
+- **Monochrome build:** Binaries built with `make monochrome` (`-tags monochrome`) disable palettes cleanly.
+
+</CommandDemo>
+
+<CommandDemo
+  id="remove-dupes"
+  castUrl="/demos/remove-dupes.cast"
+  posterUrl="/demos/remove-dupes.png"
+  alt="ansipath remove-dupes cleaning duplicate and dead entries from live PATH"
+>
+
+### `ansipath remove-dupes [--env | --files | --all] [--no-copy]`
+
+Deduplicate and prune dead or non-directory entries from your live shell `$PATH` or shell startup files.
+
+- **Default / `--env`** *(breaking change in `v0.4.0`)* — Cleans the **live shell `$PATH`** directly through the `ansipath()` shell wrapper shim without manual `eval` (outside the shim, emits sourceable `export PATH=...`).
+- **`--files`** — Cleans existing Bash/Zsh startup files, printing real original line numbers, preserving valid compound syntax (`:` no-ops on empty blocks), and prompting `Undo? N/y` (`y` or `Ctrl-C` restores originals).
+- **`--all`** — Runs `--files` interactively first, then cleans the live shell `$PATH`.
+- **`--no-copy`** — Skips copying the final `export PATH=...` line to the system clipboard (valid with live/env modes).
+
+</CommandDemo>
+
+<CommandDemo
+  id="munge"
+  castUrl="/demos/munge.cast"
+  posterUrl="/demos/munge.png"
+  alt="ansipath prepend and varmunge updating live PATH and MANPATH"
+>
+
+### `ansipath prepend | append | remove DIR` & `varmunge`
+
+Mutate `$PATH` or any colon-separated path-list environment variable (`MANPATH`, `XDG_DATA_DIRS`, `PKG_CONFIG_PATH`, `LD_LIBRARY_PATH`, `FPATH`) while preserving logical symlinks and avoiding duplicates.
+
+- **`ansipath prepend|append|remove DIR`** — Delegates to `pathmunge` in-process via the shell shim (or prints a shell-safe `export PATH='...'` outside the shim).
+- **`ansipath varmunge VAR <prepend|append|remove> DIR`** — Validates `VAR` matches `^[A-Za-z_][A-Za-z0-9_]*$`, normalizes trailing slashes, and preserves symlinks.
+- **Exit status:** `0` added, `1` usage/invalid identifier, `2` directory missing, `3` already present, `4` removed, `5` not found.
+
+</CommandDemo>
+
+<CommandDemo
+  id="audit-migrate"
+  castUrl="/demos/audit-migrate.cast"
+  posterUrl="/demos/audit-migrate.png"
+  alt="ansipath audit tracing system and user PATH origins and ansipath migrate consolidating them"
+>
+
+### `ansipath audit` & `ansipath migrate [--path | --vars | --all] [--yes]`
+
+Trace where every `$PATH` entry originates across system and user files, then safely consolidate scattered exports into shell-optimized managed blocks.
+
+- **`ansipath audit`** — Strictly read-only scan of system files (`/etc/paths`, `/etc/paths.d/*`, `/etc/profile`, `/etc/environment`) and user Bash/Zsh startup files; flags `[system->user]` and `[user/user]` duplicates, dead paths, and colon-list `varmunge` opportunities.
+- **`ansipath migrate --path`** *(default)* — Groups unconditional top-level `PATH` entries into `# >>> ansipath managed PATH >>>` in `.zprofile` / `.bash_profile` (skipping redundant system entries and rewriting conditional `if`/function guards **in place** without hoisting).
+- **`--vars` / `--all`** — Also groups colon-list variable exports into `# >>> ansipath managed vars >>>`, never touching scalar `export KEY=VALUE` lines. Prompts `Apply changes? [y/N]` unless `--yes` is passed.
+
+</CommandDemo>
+
+## Setup & Local Manual Commands
+
+| Command | Flags | Purpose |
+| :--- | :--- | :--- |
+| `ansipath install` | `--prefix DIR` | Atomically installs the binary (`<prefix>/bin/ansipath`), manual page (`<prefix>/share/man/man1/ansipath.1`), POSIX shell helpers, and managed loader block in existing Bash/Zsh startup files. Under `sudo`, defaults to `/usr` while preserving `SUDO_USER` ownership. |
+| `ansipath man-locate` | `--verbose` | Prints the installed path to `ansipath.1` (exit `0`), enabling `man "$(ansipath man-locate)"`, or exits `1` with install instructions. |
+| `ansipath --help` / `--version` | `-h` | Prints CLI usage summary or semantic version string (`0.4.1`). |

@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the semantic version reported by `ansipath --version`.
-const Version = "0.4.0"
+const Version = "0.4.1"
 
 type originalFile struct {
 	name string

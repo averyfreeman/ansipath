@@ -4,6 +4,9 @@
 colors based on directory depth, duplicate entries are highlighted, and dead
 directories are called out.
 
+Read the full interactive documentation and live command demos at
+**[averyfreeman.github.io/ansipath](https://averyfreeman.github.io/ansipath/)**.
+
 ## Features
 
 - A portable single Go binary with no external runtime dependencies (plus

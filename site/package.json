@@ -1,0 +1,17 @@
+{
+  "name": "ansipath-docs",
+  "version": "0.4.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "asciinema-player": "^3.9.0",
+    "astro": "^7.5.5"
+  }
+}

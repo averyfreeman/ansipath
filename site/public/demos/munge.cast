@@ -1,0 +1,7 @@
+{"version":3,"term":{"cols":80,"rows":24,"type":"dumb"},"timestamp":1798763268,"command":"sh /tmp/ansipath-demo-munge.sh","title":"ansipath: munge","env":{"SHELL":"/bin/zsh"}}
+[0.007, "o", "\u001b[1;32m$\u001b[0m ansipath prepend /tmp/ansipath-demo-fixture/opt/extra/bin\r\n"]
+[0.360, "o", "\u001b[1;32m$\u001b[0m ansipath varmunge MANPATH prepend ~/.local/share/man\r\n"]
+[0.367, "o", "MANPATH=/tmp/ansipath-demo-fixture/home/.local/share/man\r\n\r\n"]
+[0.413, "o", "\u001b[1;32m$\u001b[0m ansipath\r\n"]
+[0.373, "o", "\u001b[38;2;136;192;208m/tmp\u001b[38;2;129;161;193m/ansipath-demo-fixture\u001b[38;2;94;129;172m/opt\u001b[38;2;163;190;140m/extra\u001b[38;2;235;203;139m/bin\u001b[0m\r\n\u001b[38;2;136;192;208m/usr\u001b[38;2;129;161;193m/bin\u001b[0m\r\n\u001b[38;2;136;192;208m/bin\u001b[0m\r\n"]
+[1.416, "x", "0"]

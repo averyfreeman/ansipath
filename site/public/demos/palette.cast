@@ -1,0 +1,8 @@
+{"version":3,"term":{"cols":80,"rows":24,"type":"dumb"},"timestamp":1798763262,"command":"sh /tmp/ansipath-demo-palette.sh","title":"ansipath: palette","env":{"SHELL":"/bin/zsh"}}
+[0.007, "o", "\u001b[1;32m$\u001b[0m ansipath palette dracula && ansipath\r\n"]
+[0.373, "o", "palette: dracula\r\n"]
+[0.009, "o", "\u001b[38;2;189;147;249m/tmp\u001b[38;2;139;233;253m/ansipath-demo-fixture\u001b[38;2;98;114;164m/opt\u001b[38;2;139;233;253m/tools\u001b[38;2;80;250;123m/bin\u001b[0m\r\n\u001b[38;2;189;147;249m/usr\u001b[38;2;139;233;253m/local\u001b[38;2;98;114;164m/bin\u001b[0m\r\n\u001b[38;2;189;147;249m/usr\u001b[38;2;139;233;253m/bin\u001b[0m\r\n\u001b[38;2;189;147;249m/bin\u001b[0m\r\n"]
+[0.911, "o", "\r\n\u001b[1;32m$\u001b[0m ansipath palette nord && ansipath\r\n"]
+[0.381, "o", "palette: nord\r\n"]
+[0.009, "o", "\u001b[38;2;136;192;208m/tmp\u001b[38;2;129;161;193m/ansipath-demo-fixture\u001b[38;2;94;129;172m/opt\u001b[38;2;163;190;140m/tools\u001b[38;2;235;203;139m/bin\u001b[0m\r\n\u001b[38;2;136;192;208m/usr\u001b[38;2;129;161;193m/local\u001b[38;2;94;129;172m/bin\u001b[0m\r\n\u001b[38;2;136;192;208m/usr\u001b[38;2;129;161;193m/bin\u001b[0m\r\n\u001b[38;2;136;192;208m/bin\u001b[0m\r\n"]
+[1.413, "x", "0"]

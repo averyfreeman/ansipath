@@ -1,0 +1,6 @@
+{"version":3,"term":{"cols":80,"rows":24,"type":"dumb"},"timestamp":1798763265,"command":"sh /tmp/ansipath-demo-remove-dupes.sh","title":"ansipath: remove-dupes","env":{"SHELL":"/bin/zsh"}}
+[0.007, "o", "\u001b[1;32m$\u001b[0m ansipath remove-dupes --no-copy\r\n"]
+[0.371, "o", "changed: env PATH removed duplicate /tmp/ansipath-demo-fixture/opt/tools/bin\r\nchanged: env PATH removed dead /tmp/ansipath-demo-fixture/opt/dead_dir\r\n# PATH updated in active shell\r\n"]
+[0.610, "o", "\r\n\u001b[1;32m$\u001b[0m ansipath\r\n"]
+[0.377, "o", "\u001b[38;2;136;192;208m/tmp\u001b[38;2;129;161;193m/ansipath-demo-fixture\u001b[38;2;94;129;172m/opt\u001b[38;2;163;190;140m/tools\u001b[38;2;235;203;139m/bin\u001b[0m\r\n\u001b[38;2;136;192;208m/usr\u001b[38;2;129;161;193m/local\u001b[38;2;94;129;172m/bin\u001b[0m\r\n\u001b[38;2;136;192;208m/usr\u001b[38;2;129;161;193m/bin\u001b[0m\r\n\u001b[38;2;136;192;208m/bin\u001b[0m\r\n"]
+[1.413, "x", "0"]
