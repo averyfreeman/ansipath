@@ -14,6 +14,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - POSIX `/bin/sh` (Bash & Zsh compatible) `varmunge` helper (`shell_helpers/varmunge.sh`) for managing arbitrary colon-separated path-list environment variables (`MANPATH`, `XDG_DATA_DIRS`, `PKG_CONFIG_PATH`, `LD_LIBRARY_PATH`, `FPATH`, etc.) with strict identifier validation and zero leaked variables.
 - Thin `ansipath()` shell wrapper shim in the managed loader block enabling live `ansipath prepend <DIR>`, `ansipath append <DIR>`, `ansipath remove <DIR>`, `ansipath varmunge <VAR> <action> <DIR>`, and `ansipath remove-dupes` directly in the active shell.
 - Go subcommands `prepend`, `append`, `remove`, `varmunge`, and `man-locate` (`--verbose`).
+- Portable `Makefile` (`build`, `install`, `uninstall`, `man`, `web-docs`, `monochrome`, `no-scripts`, `test`, `clean`) and renamed `installation.md` → `INSTALL.md`.
+- Composable Go build tags `-tags monochrome` (strips embedded palettes) and `-tags noscripts` (strips embedded shell helpers and skips shell-rc edits).
 - ADR 0001 (`docs/adr/0001-shell-wrapper-shim-for-parent-env-mutation.md`).
 
 ## [0.3.0] — 2026-12-31

@@ -240,6 +240,9 @@ func runInstall(args []string, out, errOut io.Writer, assets fs.FS) int {
 	if err != nil {
 		return fail(errOut, "%v", err)
 	}
+	if NoScriptsBuild {
+		target.Profiles = nil
+	}
 	source, err := os.Executable()
 	if err != nil {
 		return fail(errOut, "resolve executable: %v", err)
@@ -252,7 +255,9 @@ func runInstall(args []string, out, errOut io.Writer, assets fs.FS) int {
 	for _, filename := range result.Changed {
 		_, _ = fmt.Fprintf(out, "changed: %s\n", filename)
 	}
-	if len(target.Profiles) > 0 {
+	if NoScriptsBuild {
+		_, _ = io.WriteString(out, "Built with -tags noscripts: skipped shell helpers and profile edits.\n")
+	} else if len(target.Profiles) > 0 {
 		_, _ = fmt.Fprintf(out, "Reload your shell or source %s\n", target.Profiles[0])
 	} else {
 		_, _ = io.WriteString(out, "No existing supported shell init file was modified.\n")
@@ -280,23 +285,22 @@ func render(args []string, out, errOut io.Writer, assets fs.FS) int {
 	if len(args) > 1 {
 		return fail(errOut, "expected at most one PATH argument")
 	}
-	catalog, err := palette.Load(assets)
-	if err != nil {
-		return fail(errOut, "%v", err)
-	}
-	_, definition, err := selectedPalette(catalog, errOut)
-	if err != nil {
-		return fail(errOut, "%v", err)
-	}
-
-	style := pathview.Style{
-		Palette:    definition.Colors,
-		Reset:      definition.Reset,
-		YellowBold: definition.YellowBold,
-		DimRed:     definition.DimRed,
-	}
-	if os.Getenv("NO_COLOR") != "" {
-		style = pathview.Style{Palette: []string{""}}
+	style := pathview.Style{Palette: []string{""}}
+	if !MonochromeBuild && os.Getenv("NO_COLOR") == "" {
+		catalog, err := palette.Load(assets)
+		if err != nil {
+			return fail(errOut, "%v", err)
+		}
+		_, definition, err := selectedPalette(catalog, errOut)
+		if err != nil {
+			return fail(errOut, "%v", err)
+		}
+		style = pathview.Style{
+			Palette:    definition.Colors,
+			Reset:      definition.Reset,
+			YellowBold: definition.YellowBold,
+			DimRed:     definition.DimRed,
+		}
 	}
 
 	pathSource := os.Getenv("PATH")
@@ -312,6 +316,9 @@ func render(args []string, out, errOut io.Writer, assets fs.FS) int {
 }
 
 func runPalette(args []string, out, errOut io.Writer, assets fs.FS) int {
+	if MonochromeBuild {
+		return fail(errOut, "built with -tags monochrome: palettes are disabled")
+	}
 	catalog, err := palette.Load(assets)
 	if err != nil {
 		return fail(errOut, "%v", err)

@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - README.md
-      - installation.md
+      - INSTALL.md
       - docs/**
       - mkdocs.yml
       - screenshots/**

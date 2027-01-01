@@ -168,6 +168,17 @@ func Install(source string, target Target, assets fs.FS, environment map[string]
 		}
 	}
 
+	hasScripts := false
+	for _, name := range []string{"varmunge.sh", "pathmunge.sh", "whichfunc.sh"} {
+		if _, err := fs.Stat(assets, "shell_helpers/"+name); err == nil {
+			hasScripts = true
+			break
+		}
+	}
+	if !hasScripts {
+		return result, nil
+	}
+
 	if err := ensureDirectory(target.DataDir, target.Owner); err != nil {
 		return Result{}, fmt.Errorf("prepare helper directory: %w", err)
 	}

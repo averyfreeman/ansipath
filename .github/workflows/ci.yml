@@ -45,5 +45,10 @@ jobs:
             test -z "$warnings" || { printf '%s\n' "$warnings" >&2; exit 1; }
           fi
 
-      - name: Build single binary
-        run: CGO_ENABLED=0 go build -trimpath -o ansipath .
+      - name: Build default and variant binaries
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o ansipath .
+          CGO_ENABLED=0 go build -trimpath -tags monochrome -o ansipath-mono .
+          CGO_ENABLED=0 go build -trimpath -tags noscripts -o ansipath-noscripts .
+          CGO_ENABLED=0 go build -trimpath -tags "monochrome,noscripts" -o ansipath-min .
+          rm -f ansipath-mono ansipath-noscripts ansipath-min
