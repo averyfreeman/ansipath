@@ -6,88 +6,71 @@ directories are called out.
 
 ## Features
 
-- A portable Go binary with no runtime dependencies.
-- Colorized `$PATH` output and duplicate/dead-path diagnostics.
-- Palette switching stored under `$XDG_STATE_HOME/ansipath` (or
-  `$HOME/.local/state/ansipath`).
-- Bash and Zsh `pathmunge` and `which` helpers.
-- Shell-init rewriting for `.bashrc`, `.bash_profile`, `.profile`, `.zprofile`,
-  and `.zshrc`.
+- A portable single Go binary with no external runtime dependencies (plus
+  optional `-tags monochrome` and `-tags noscripts` build variants via `Makefile`).
+- Colorized `$PATH` output (`NO_COLOR` compliant) with duplicate and
+  broken/non-directory diagnostics.
+- 22 embedded MIT-attributed palettes + runtime custom palettes in
+  `$XDG_CONFIG_HOME/ansipath/palettes/*.json`, with a live interactive
+  alt-screen palette switcher (`ansipath palette`).
+- POSIX `/bin/sh`, Bash, and Zsh `varmunge`, `pathmunge`, and `which` helpers
+  plus a thin `ansipath()` shell wrapper shim so `ansipath prepend|append|remove`,
+  `ansipath varmunge`, and `ansipath remove-dupes` mutate the live shell without
+  manual `eval`.
+- Read-only system + user startup audit (`ansipath audit`) and interactive
+  `[y/N]` consolidation (`ansipath migrate [--path | --vars | --all]`).
+- Embedded `ansipath(1)` manual page installed automatically and discoverable
+  via `ansipath man-locate`.
 
 ## Installation
 
-Build and install the binary from the repository root:
+See [INSTALL.md](INSTALL.md) for all `Makefile` and Go build options
+(`make build`, `make install`, `make man`, `make web-docs`, `make monochrome`,
+`make no-scripts`):
 
 ```sh
-go build -trimpath -o ansipath .
-./ansipath install
+make build
+make install
 ```
 
-`ansipath install` installs the executable at `$HOME/.local/bin/ansipath`,
-installs the `ansipath(1)` manual page at
-`$HOME/.local/share/man/man1/ansipath.1`, copies helper scripts to
-`$HOME/.local/share/ansipath/shell_helpers`, and updates existing shell init
-files. It does not create missing init files.
-
-For a system installation, use:
+For a system-wide binary + manual page while updating the invoking user's shell
+files:
 
 ```sh
 sudo ./ansipath install
 ```
 
-With `sudo`, the executable is installed under `/usr/bin`, the manual page is
-installed under `/usr/share/man/man1/ansipath.1`, and the shell files belonging
-to `SUDO_USER` are updated. Source the changed profile or open a new shell
-after installation.
+Source the changed profile or open a new shell after installation.
 
 ## Usage
 
 ```sh
-ansipath                 # render the current PATH
-ansipath --help          # show all commands
-ansipath palette list    # list palettes
-ansipath palette dracula # select a palette for future runs
-ansipath remove-dupes    # clean existing shell-init PATH assignments
+ansipath                                     # render the current PATH
+ansipath palette                             # live interactive palette switcher
+ansipath palette list                        # list embedded + custom palettes
+ansipath palette dracula                     # select a palette directly
+ansipath prepend /opt/bin                    # prepend directory to live PATH
+ansipath varmunge MANPATH prepend ~/.local/share/man
+ansipath remove-dupes                        # clean live shell PATH (v0.4.0 default)
+ansipath remove-dupes --files                # clean shell-init files (Undo? N/y)
+ansipath remove-dupes --all                  # clean both files and live PATH
+ansipath audit                               # audit system + user PATH origins & dupes
+ansipath migrate --all                       # consolidate PATH & varmunge blocks [y/N]
+ansipath man-locate                          # print installed ansipath.1 path
 ```
 
-Set `NO_COLOR=1` (or any non-empty value) to disable ANSI escape sequences
-while keeping line-by-line output and duplicate/broken-path diagnostics.
-
-`remove-dupes` prints every changed file, line, and path. It then asks
-`Undo? N/y`; entering `y` restores the original files (pressing `Ctrl-C` also
-restores the original files and exits `130`). To inspect an environment value
-and apply cleanup to the current shell, use:
-
-```sh
-eval "$(ansipath remove-dupes --env)"
-```
-
-Pass `--no-copy` alongside `--env` to skip clipboard updates (useful in
-scripts). The environment mode emits shell-safe audit comments, one
-`pathmunge remove` call for each entry being removed, and a final cleaned
-`export PATH=...` line. Duplicate entries are removed `N-1` times so one copy
-remains. The final export is copied to the clipboard automatically when a
-supported clipboard utility is available (unless `--no-copy` is passed);
-otherwise, copy that last line manually. It does not prompt because a child
-process cannot directly change its parent shell.
-
-The shell rewriter recognizes `export PATH="..."`, `PATH="..."`, `PATH=...;
-export PATH`, and bare `PATH` anchors. It loads `pathmunge` before generated
-calls, preserves unresolved `$VAR` and `~` references, preserves the execution
-context of functions and conditionals, and keeps discovered path ordering
-deterministic.
+Set `NO_COLOR=1` (or any non-empty value) to disable ANSI escape sequences.
+See [CHANGELOG.md](CHANGELOG.md) for version history and the `v0.4.0`
+`remove-dupes` breaking change.
 
 ## Development
 
 ```sh
-test -z "$(gofmt -l .)"
-go vet ./...
-go test -v -race ./...
-sh shell_helpers/pathmunge_test.sh
-sh shell_helpers/whichfunc_test.sh
-mandoc -Tlint -Wwarning man/man1/ansipath.1
-CGO_ENABLED=0 go build -trimpath -o ansipath .
+make test
+make build
 ```
 
-Palettes are JSON files in `palettes/` and are embedded into the binary at
-build time.
+Palettes are JSON files in `palettes/` (embedded at build time unless compiled
+with `-tags monochrome`) and user overrides are loaded at runtime from
+`$XDG_CONFIG_HOME/ansipath/palettes/*.json`. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for palette attributions.

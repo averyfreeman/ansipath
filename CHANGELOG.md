@@ -3,7 +3,7 @@
 All notable changes to `ansipath` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — v0.4.0
+## [0.4.0] — 2026-12-31
 
 ### Breaking Changes
 - **`ansipath remove-dupes` default behavior changed (`v0.3.0` → `v0.4.0`):**

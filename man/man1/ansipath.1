@@ -3,22 +3,37 @@
 .Os
 .Sh NAME
 .Nm ansipath
-.Nd colorized PATH diagnostics, palette manager, and shell-init cleaner
+.Nd colorized PATH diagnostics, live palette switcher, shell-init auditor, and env-list manager
 .Sh SYNOPSIS
 .Nm
 .Op Ar PATH
 .Nm
+.Cm prepend | append | remove
+.Ar DIR
+.Nm
+.Cm varmunge
+.Ar VAR
+.Cm prepend | append | remove
+.Ar DIR
+.Nm
+.Cm remove-dupes
+.Op Fl -env | Fl -files | Fl -all
+.Op Fl -no-copy
+.Nm
+.Cm palette
+.Op Cm list | switch | Ar NAME
+.Nm
+.Cm audit
+.Nm
+.Cm migrate
+.Op Fl -path | Fl -vars | Fl -all
+.Op Fl -yes
+.Nm
 .Cm install
 .Op Fl -prefix Ar DIR
 .Nm
-.Cm palette
-.Cm list
-.Nm
-.Cm palette
-.Ar NAME
-.Nm
-.Cm remove-dupes
-.Op Fl -env Op Fl -no-copy
+.Cm man-locate
+.Op Fl -verbose
 .Nm
 .Op Fl h | Fl -help | Fl -version
 .Sh DESCRIPTION
@@ -41,74 +56,118 @@ When given a single positional
 argument, it sanitizes common
 .Xr which 1
 failure wrappers and renders that value instead.
+.Pp
+When the managed shell helper block installed by
+.Cm install
+is sourced in Bash or Zsh, the thin
+.Fn ansipath
+shell wrapper applies
+.Cm prepend ,
+.Cm append ,
+.Cm remove ,
+.Cm varmunge ,
+and live
+.Cm remove-dupes
+directly to the active shell without manual
+.Ic eval .
 .Sh COMMANDS
 .Bl -tag -width Ds
+.It Cm prepend Ar DIR , Cm append Ar DIR , Cm remove Ar DIR
+Add or remove
+.Ar DIR
+from
+.Ev PATH
+preserving logical symlinks and returning status codes 0 (added), 1 (usage),
+2 (missing directory), 3 (already present), 4 (removed), or 5 (not found).
+When run outside the shell wrapper, prints a shell-safe
+.Ql export PATH=...
+line to stdout.
+.It Cm varmunge Ar VAR Cm prepend | append | remove Ar DIR
+Generalizes
+.Ic pathmunge
+to any colon-separated path-list environment variable such as
+.Ev MANPATH ,
+.Ev XDG_DATA_DIRS ,
+.Ev PKG_CONFIG_PATH ,
+or
+.Ev LD_LIBRARY_PATH .
+Rejects invalid shell variable identifiers with exit status 1.
+.It Cm remove-dupes Op Fl -env | Fl -files | Fl -all Op Fl -no-copy
+By default (breaking change in v0.4.0 from v0.3.0), deduplicates and prunes
+dead or non-directory entries from the live shell
+.Ev PATH
+directly via the shell wrapper (or emits sourceable cleanup commands outside
+the wrapper).
+.Fl -env
+is kept as an explicit alias;
+.Fl -no-copy
+skips clipboard updates.
+Pass
+.Fl -files
+to prune shell-init files interactively (with
+.Ql Undo? N/y ) ,
+or
+.Fl -all
+to clean both shell-init files and the live
+.Ev PATH .
+.It Cm palette Op Cm list | switch | Ar NAME
+With no argument (or
+.Cm switch )
+on an interactive TTY, opens a live alt-screen palette switcher previewing
+the host's current
+.Ev PATH
+as you browse embedded and custom palettes
+.Pq Enter saves, Esc/q cancels .
+Use
+.Cm list
+to list available palettes or pass
+.Ar NAME
+to select one directly.
+Custom JSON palettes placed in
+.Pa $XDG_CONFIG_HOME/ansipath/palettes/*.json
+are loaded automatically at runtime.
+.It Cm audit
+Read-only inspection of system startup files
+.Pq Pa /etc/paths , /etc/paths.d/* , /etc/profile , /etc/environment
+and user Bash/Zsh startup files, reporting
+.Ql file:line
+origins, system-vs-user and user-vs-user duplicates, broken paths, and
+colon-list
+.Cm varmunge
+opportunities.
+.It Cm migrate Op Fl -path | Fl -vars | Fl -all Op Fl -yes
+Interactively consolidates unconditional top-level
+.Ev PATH
+.Pq Fl -path , default
+and/or colon-list variable
+.Pq Fl -vars
+assignments into managed blocks in the shell-optimized primary startup file
+.Pq Pa ~/.zprofile No or Pa ~/.bash_profile ,
+deduplicating against system
+.Ev PATH
+and rewriting conditional guards in place without hoisting them.
+Prompts
+.Ql Apply changes? [y/N]
+before atomic writes unless
+.Fl -yes
+is supplied.
 .It Cm install Op Fl -prefix Ar DIR
 Install the
 .Nm
-binary, deploy embedded POSIX shell helpers
-.Pa pathmunge.sh
-and
-.Pa whichfunc.sh ,
-install the
+binary,
 .Nm
 manual page under
 .Pa <prefix>/share/man/man1/ansipath.1 ,
-and idempotently rewrite existing Bash or Zsh startup files so
-.Ev PATH
-assignments use
-.Ic pathmunge
-while preserving unresolved shell variables and leading tildes.
-Missing shell initialization files are never created.
-Under
-.Xr sudo 8 ,
-the binary defaults to
-.Pa /usr/bin/ansipath
-and the manual page installs under
-.Pa /usr/share/man/man1/ansipath.1 ,
-while helper files and rewritten startup files preserve
-.Ev SUDO_USER
-ownership.
-.It Cm palette Cm list
-List all embedded color palettes alphabetically, marking the active palette
-with
-.Ql * .
-.It Cm palette Ar NAME
-Persist
-.Ar NAME
-as the active palette in
-.Pa $XDG_STATE_HOME/ansipath/palette
-(defaulting to
-.Pa ~/.local/state/ansipath/palette ) .
-The default palette is
-.Ql catppuccin_mocha .
-.It Cm remove-dupes Op Fl -env Op Fl -no-copy
-Prune duplicate and dead or non-directory
-.Ev PATH
-entries from existing shell initialization files, printing original line numbers
-and prompting
-.Ql Undo? N/y
-(pressing
-.Ql y
-or
-.Ql Ctrl-C
-restores original files).
-.Pp
-With
-.Fl -env ,
-emit shell-safe audit comments,
-.Ic pathmunge remove
-calls, and a final cleaned
-.Ql export PATH=...
-line suitable for
-.Ql eval "$(ansipath remove-dupes --env)" ,
-copying the final export to the clipboard when a supported clipboard utility is
-available.
-Pass
-.Fl -no-copy
-with
-.Fl -env
-to skip clipboard updates.
+embedded POSIX shell helpers
+.Pq Pa varmunge.sh , pathmunge.sh , whichfunc.sh ,
+and the managed loader block in existing Bash or Zsh startup files.
+Builds compiled with
+.Ql -tags noscripts
+install only the binary and manual page.
+.It Cm man-locate Op Fl -verbose
+Print the installed path to
+.Pa ansipath.1
+and exit 0, or exit 1 with installation hints if not found.
 .El
 .Sh OPTIONS
 .Bl -tag -width Ds
@@ -128,6 +187,9 @@ argument is supplied.
 .It Ev NO_COLOR
 When set to any non-empty value, disable ANSI color escape sequences while
 preserving line layout and diagnostics.
+.It Ev XDG_CONFIG_HOME
+Base directory for user-supplied custom JSON palettes
+.Pq Pa ansipath/palettes/*.json .
 .It Ev XDG_STATE_HOME
 Base directory for saved palette selection
 .Pq Pa ansipath/palette .
@@ -137,14 +199,15 @@ Base directory for installed shell helpers
 .It Ev ANSIPATH_BIN
 Path to the
 .Nm
-binary used by the sourced
-.Pa whichfunc.sh
-wrapper on lookup failures.
+binary used by the sourced shell wrapper and
+.Pa whichfunc.sh .
 .It Ev SUDO_USER
 Used by
-.Cm install
+.Cm install ,
+.Cm remove-dupes Fl -files ,
+.Cm audit ,
 and
-.Cm remove-dupes
+.Cm migrate
 under root privileges to target the invoking user's home directory and
 ownership.
 .El
@@ -154,6 +217,11 @@ ownership.
 Default user-installed binary path.
 .It Pa ~/.local/share/man/man1/ansipath.1
 Default user-installed manual page path.
+.It Pa ~/.local/share/ansipath/shell_helpers/varmunge.sh
+Sourced POSIX/Bash/Zsh helper providing
+.Ic varmunge
+and
+.Ic report_varmunge_status .
 .It Pa ~/.local/share/ansipath/shell_helpers/pathmunge.sh
 Sourced POSIX/Bash/Zsh helper providing
 .Ic pathmunge
@@ -165,37 +233,53 @@ Sourced POSIX/Bash/Zsh
 wrapper directing missing-command diagnostics to stderr.
 .It Pa ~/.local/state/ansipath/palette
 Plain-text file storing the active palette name.
+.It Pa ~/.config/ansipath/palettes/*.json
+Optional user-supplied custom palettes merged at runtime.
 .El
 .Sh EXIT STATUS
 .Bl -tag -width Ds
 .It 0
-Command succeeded.
+Command succeeded (or directory added by
+.Cm prepend / append / varmunge ) .
 .It 1
-Invalid option, empty path input, unknown palette, or filesystem error.
+Invalid option, empty path input, invalid identifier, unknown palette,
+or filesystem error.
+.It 2
+Target directory does not exist
+.Pq Cm prepend / append / varmunge .
+.It 3
+Directory already present in target variable.
+.It 4
+One matching occurrence removed
+.Pq Cm remove / varmunge .
+.It 5
+Target directory not found during removal.
 .It 130
-Interactive
-.Cm remove-dupes
-undo prompt interrupted with
-.Ql Ctrl-C
-after restoring original files.
+Interactive prompt interrupted with
+.Ql Ctrl-C .
 .El
 .Sh EXAMPLES
-Render the current
+Open the live palette switcher previewing your current
 .Ev PATH :
 .Bd -literal -offset indent
-ansipath
+ansipath palette
 .Ed
 .Pp
-Render without ANSI color escape sequences:
+Clean duplicates and dead entries from your live shell
+.Ev PATH :
 .Bd -literal -offset indent
-NO_COLOR=1 ansipath
+ansipath remove-dupes
 .Ed
 .Pp
-Clean the running shell's
-.Ev PATH
-without overwriting the clipboard:
+Audit system and user startup files and consolidate into one managed block:
 .Bd -literal -offset indent
-eval "$(ansipath remove-dupes --env --no-copy)"
+ansipath audit
+ansipath migrate --all
+.Ed
+.Pp
+Open the installed manual page directly:
+.Bd -literal -offset indent
+man "$(ansipath man-locate)"
 .Ed
 .Sh SEE ALSO
 .Xr bash 1 ,
