@@ -50,7 +50,7 @@ func Run(args []string, in io.Reader, out, errOut io.Writer, assets fs.FS) int {
 	case "install":
 		return runInstall(args[1:], out, errOut, assets)
 	case "palette":
-		return runPalette(args[1:], out, errOut, assets)
+		return runPalette(args[1:], in, out, errOut, assets)
 	case "remove-dupes":
 		return runRemoveDupes(args[1:], in, out, errOut)
 	case "prepend", "append", "remove":
@@ -287,7 +287,7 @@ func render(args []string, out, errOut io.Writer, assets fs.FS) int {
 	}
 	style := pathview.Style{Palette: []string{""}}
 	if !MonochromeBuild && os.Getenv("NO_COLOR") == "" {
-		catalog, err := palette.Load(assets)
+		catalog, err := loadPaletteCatalog(assets)
 		if err != nil {
 			return fail(errOut, "%v", err)
 		}
@@ -315,13 +315,47 @@ func render(args []string, out, errOut io.Writer, assets fs.FS) int {
 	return 0
 }
 
-func runPalette(args []string, out, errOut io.Writer, assets fs.FS) int {
+func loadPaletteCatalog(assets fs.FS) (palette.Catalog, error) {
+	customDir := ""
+	if cfgDir, err := xdg.ConfigDir(); err == nil {
+		customDir = filepath.Join(cfgDir, "palettes")
+	}
+	return palette.LoadWithCustom(assets, customDir)
+}
+
+func runPalette(args []string, in io.Reader, out, errOut io.Writer, assets fs.FS) int {
 	if MonochromeBuild {
 		return fail(errOut, "built with -tags monochrome: palettes are disabled")
 	}
-	catalog, err := palette.Load(assets)
+	catalog, err := loadPaletteCatalog(assets)
 	if err != nil {
 		return fail(errOut, "%v", err)
+	}
+	if len(args) == 0 || (len(args) == 1 && (args[0] == "switch" || args[0] == "pick")) {
+		active, _, err := selectedPalette(catalog, errOut)
+		if err != nil {
+			return fail(errOut, "%v", err)
+		}
+		chosen, saved, err := runPalettePicker(in, out, errOut, catalog, active, os.Getenv("PATH"))
+		if err != nil {
+			return fail(errOut, "%v", err)
+		}
+		if !saved {
+			return 0
+		}
+		stateDir, err := xdg.StateDir()
+		if err != nil {
+			return fail(errOut, "%v", err)
+		}
+		if err := saveSelection(filepath.Join(stateDir, "palette"), chosen); err != nil {
+			return fail(errOut, "%v", err)
+		}
+		_, _ = fmt.Fprintf(out, "palette: %s\n", chosen)
+		return 0
+	}
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		_, _ = io.WriteString(out, "Usage: ansipath palette [list | switch | NAME]\n")
+		return 0
 	}
 	if len(args) == 1 && args[0] == "list" {
 		active, _, err := selectedPalette(catalog, errOut)
@@ -338,7 +372,7 @@ func runPalette(args []string, out, errOut io.Writer, assets fs.FS) int {
 		return 0
 	}
 	if len(args) != 1 {
-		return fail(errOut, "usage: ansipath palette list | ansipath palette NAME")
+		return fail(errOut, "usage: ansipath palette [list | switch | NAME]")
 	}
 	if _, err := catalog.Get(args[0]); err != nil {
 		return fail(errOut, "%v", err)

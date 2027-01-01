@@ -49,3 +49,16 @@ func StateDir() (string, error) {
 	}
 	return filepath.Join(filepath.Clean(base), "ansipath"), nil
 }
+
+// ConfigDir returns the current user's ansipath config directory.
+func ConfigDir() (string, error) {
+	home, err := HomeDir()
+	if err != nil {
+		return "", err
+	}
+	base := os.Getenv("XDG_CONFIG_HOME")
+	if base == "" {
+		base = filepath.Join(home, ".config")
+	}
+	return filepath.Join(filepath.Clean(base), "ansipath"), nil
+}
