@@ -362,3 +362,45 @@ func TestRunManLocateFindsInstalledManPage(t *testing.T) {
 		t.Fatalf("man-locate = %q, want %q", strings.TrimSpace(stdout.String()), manFile)
 	}
 }
+
+func TestRunAuditAndMigrateInteractiveConfirmation(t *testing.T) {
+	home := t.TempDir()
+	zshrc := filepath.Join(home, ".zshrc")
+	orig := "export PATH=\"/opt/x:/opt/x:$PATH\"\nexport MANPATH=\"$HOME/.local/share/man:$MANPATH\"\n"
+	if err := os.WriteFile(zshrc, []byte(orig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("SHELL", "/bin/zsh")
+	var stdout, stderr bytes.Buffer
+
+	if code := app.Run([]string{"audit"}, strings.NewReader(""), &stdout, &stderr, testAssets()); code != 0 {
+		t.Fatalf("audit code = %d, stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "/opt/x") || !strings.Contains(stdout.String(), "MANPATH") {
+		t.Fatalf("audit output missing findings: %q", stdout.String())
+	}
+
+	// Default N must not modify files.
+	stdout.Reset()
+	stderr.Reset()
+	if code := app.Run([]string{"migrate", "--all"}, strings.NewReader("\n"), &stdout, &stderr, testAssets()); code != 0 {
+		t.Fatalf("migrate N code = %d, stderr = %q", code, stderr.String())
+	}
+	afterNo, _ := os.ReadFile(zshrc)
+	if string(afterNo) != orig {
+		t.Fatalf("migrate with default N modified file:\n%s", afterNo)
+	}
+
+	// Answering y applies managed PATH and vars blocks.
+	stdout.Reset()
+	stderr.Reset()
+	if code := app.Run([]string{"migrate", "--all"}, strings.NewReader("y\n"), &stdout, &stderr, testAssets()); code != 0 {
+		t.Fatalf("migrate y code = %d, stderr = %q", code, stderr.String())
+	}
+	afterYes, _ := os.ReadFile(zshrc)
+	if !strings.Contains(string(afterYes), "# >>> ansipath managed PATH >>>") ||
+		!strings.Contains(string(afterYes), "# >>> ansipath managed vars >>>") {
+		t.Fatalf("migrate y did not write managed blocks:\n%s", afterYes)
+	}
+}

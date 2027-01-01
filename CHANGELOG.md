@@ -17,6 +17,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Portable `Makefile` (`build`, `install`, `uninstall`, `man`, `web-docs`, `monochrome`, `no-scripts`, `test`, `clean`) and renamed `installation.md` → `INSTALL.md`.
 - Composable Go build tags `-tags monochrome` (strips embedded palettes) and `-tags noscripts` (strips embedded shell helpers and skips shell-rc edits).
 - Interactive live alt-screen palette switcher (`ansipath palette` / `ansipath palette switch`) rendering the host's live `$PATH` as you browse, 10 additional curated MIT palettes (22 total, attributed in `THIRD_PARTY_NOTICES.md`), and runtime custom palette loading from `$XDG_CONFIG_HOME/ansipath/palettes/*.json`.
+- Read-only system+user shell initialization audit (`ansipath audit`) flagging system-vs-user and user-vs-user duplicates, dead entries, and `varmunge` opportunities.
+- Interactive `[y/N]` shell-init consolidation (`ansipath migrate [--path | --vars | --all]`) grouping unconditional top-level `PATH` and colon-list `varmunge` directives into shell-optimized managed blocks while preserving conditional guards in place.
 - ADR 0001 (`docs/adr/0001-shell-wrapper-shim-for-parent-env-mutation.md`).
 
 ## [0.3.0] — 2026-12-31

@@ -59,6 +59,10 @@ func Run(args []string, in io.Reader, out, errOut io.Writer, assets fs.FS) int {
 		return runVarMungeSubcommand(args[1:], out, errOut)
 	case "man-locate":
 		return runManLocate(args[1:], out, errOut)
+	case "audit":
+		return runAudit(args[1:], out, errOut)
+	case "migrate":
+		return runMigrate(args[1:], in, out, errOut)
 	default:
 		if strings.HasPrefix(args[0], "-") {
 			return fail(errOut, "unknown option %q", args[0])
@@ -442,6 +446,8 @@ Usage:
   ansipath varmunge VAR <prepend|append|remove> DIR
   ansipath remove-dupes [--env | --files | --all] [--no-copy]
   ansipath palette [list | switch | NAME]
+  ansipath audit
+  ansipath migrate [--path | --vars | --all] [--yes]
   ansipath install [--prefix DIR]
   ansipath man-locate [--verbose]
 
